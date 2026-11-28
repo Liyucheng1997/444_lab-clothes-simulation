@@ -5,22 +5,36 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>布料模拟 · 丝袜与百褶裙</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#e8e8ea}
-  canvas{display:block;touch-action:none}
-  #panel{position:fixed;top:16px;right:16px;width:232px;padding:14px 16px;border-radius:16px;
-    background:rgba(28,28,32,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:13px;user-select:none}
-  #panel h1{font-size:14px;margin:0 0 10px;font-weight:600}
+  html,body{margin:0;height:100%;background:#1a2028;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:#eef1f4}
+  canvas{display:block;touch-action:none;cursor:grab}
+  #panel{position:fixed;top:16px;right:16px;width:238px;padding:14px 16px 12px;border-radius:16px;border:1px solid rgba(255,255,255,.14);
+    background:rgba(24,32,40,.58);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);font-size:13px;user-select:none}
+  #panel h1{font-size:14px;margin:0 0 10px;font-weight:600;letter-spacing:.04em}
   .row{display:flex;align-items:center;justify-content:space-between;margin:9px 0;gap:8px}
-  .row label{flex:0 0 76px;color:#b9b9c0}
-  .row input[type=range]{flex:1;accent-color:#0a84ff;min-width:0}
-  .seg{display:flex;gap:6px}
-  .sw{width:22px;height:22px;border-radius:50%;border:2px solid transparent;cursor:pointer}
-  .sw.on{border-color:#0a84ff}
-  button{background:#0a84ff;color:#fff;border:0;border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer}
-  button.ghost{background:rgba(255,255,255,.12)}
-  #hint{position:fixed;left:16px;bottom:14px;font-size:12px;color:#9a9aa2;line-height:1.7;pointer-events:none}
-  #fps{position:fixed;left:16px;top:14px;font-size:12px;color:#77777f;pointer-events:none}
-  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#aaa;background:#000}
+  .row label{flex:0 0 64px;color:#bcc5ce}
+  .row output{flex:0 0 34px;text-align:right;color:#bcc5ce;font-variant-numeric:tabular-nums;font-size:12px}
+  .row input[type=range]{flex:1;accent-color:#d9b98a;min-width:0}
+  .row input[type=checkbox]{accent-color:#d9b98a}
+  .seg{display:flex;gap:7px}
+  .sw{width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.18);cursor:pointer;box-sizing:border-box}
+  .sw.on{border-color:#e9cfa6}
+  .checks{display:flex;gap:16px;color:#bcc5ce}
+  .checks label{display:flex;align-items:center;gap:6px;cursor:pointer}
+  .btns{display:flex;gap:8px;margin-top:12px}
+  button{flex:1;background:#eceee6;color:#27333b;border:0;border-radius:999px;padding:7px 0;font-size:13px;cursor:pointer;font-family:inherit}
+  button.ghost{background:rgba(255,255,255,.13);color:#eef1f4}
+  button:active{transform:translateY(1px)}
+  [hidden]{display:none!important}
+  #hint{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);font-size:12px;color:#d5dbe1;padding:7px 14px;border-radius:999px;
+    background:rgba(24,32,40,.5);pointer-events:none;white-space:nowrap;transition:opacity .5s}
+  #hint.gone{opacity:0}
+  #tension{position:fixed;left:50%;bottom:64px;width:170px;height:4px;margin-left:-85px;border-radius:2px;background:rgba(255,255,255,.16);
+    opacity:0;transition:opacity .2s;pointer-events:none;overflow:hidden}
+  #tension.show{opacity:1}
+  #tension i{display:block;height:100%;width:0;background:#e9e4d6;border-radius:2px}
+  #tension.hot i{background:#f0a37c}
+  #fps{position:fixed;left:16px;top:14px;font-size:12px;color:rgba(255,255,255,.4);pointer-events:none}
+  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#aab3bc;background:#1a2028}
 </style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three.module.js","three/addons/controls/OrbitControls.js":"./vendor/OrbitControls.js"}}
@@ -31,14 +45,16 @@
 <div id="fps"></div>
 <div id="panel">
   <h1>布料模拟</h1>
-  <div class="row"><label>丝袜颜色</label><div class="seg" id="colors"></div></div>
-  <div class="row"><label>厚度</label><input id="denier" type="range" min="0.12" max="0.75" step="0.01" value="0.34"></div>
-  <div class="row"><label>弹性(松↔紧)</label><input id="stiff" type="range" min="0" max="1" step="0.01" value="0.5"></div>
-  <div class="row"><label>风力</label><input id="wind" type="range" min="0" max="8" step="0.1" value="0"></div>
-  <div class="row"><label>线框</label><input id="wire" type="checkbox"></div>
-  <div class="row"><button id="twist">扭一下</button><button id="reset" class="ghost">重置</button></div>
+  <div class="row"><label>丝袜</label><div class="seg" id="colors"></div></div>
+  <div class="row"><label>纱线粗细</label><input id="denier" type="range" min="8" max="60" step="1" value="20"><output id="denierV"></output></div>
+  <div class="row"><label>松 ↔ 紧</label><input id="stiff" type="range" min="0" max="1" step="0.01" value="0.5"></div>
+  <div class="row"><label>短裙</label><div class="seg" id="skirts"></div></div>
+  <div class="row"><label>风力</label><input id="wind" type="range" min="0" max="8" step="0.1" value="1.2"></div>
+  <div class="row checks"><label><input id="sound" type="checkbox" checked>声音</label><label><input id="wire" type="checkbox">线框</label></div>
+  <div class="btns"><button id="twist">扭一下</button><button id="repair" class="ghost" hidden>补好</button><button id="reset" class="ghost">重置</button></div>
 </div>
-<div id="hint">左键按住丝袜或裙子拖拽 · 左键拖空白处 / 右键旋转视角 · 滚轮缩放</div>
+<div id="tension"><i></i></div>
+<div id="hint">按住丝袜或裙摆拖拽，拉过头会破 · 拖空白处旋转 · 滚轮缩放</div>
 <script type="module" src="./main.js"></script>
 </body>
 </html>
