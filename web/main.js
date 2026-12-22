@@ -5,19 +5,28 @@ import { createStage, BACKDROPS } from './stage.js';
 import { LegCloth, legGeometry, makeMaterials, yarnRadius } from './stocking.js';
 import { STYLES, makePattern } from './knit.js';
 import { createSkirt, SKIRTS } from './skirt.js';
+import { createFoot, readFoot, JOIN } from './foot.js';
+import { createMotion } from './motion.js';
 import { createTears } from './tear.js';
 
 const $ = (id) => document.getElementById(id);
 const meta = await (await fetch('data/meta.json')).json();
 const bin = async (n) => (await fetch('data/' + n + '.bin')).arrayBuffer();
-const [legPosB, legNrmB, legAoB, shoePosB, shoeIdxB, sdfB] = await Promise.all(['leg_pos', 'leg_nrm', 'leg_ao', 'shoe_pos', 'shoe_idx', 'sdf'].map(bin));
+const [legPosB, legNrmB, legAoB, shoePosB, shoeIdxB, sdfB, footB] = await Promise.all(['leg_pos', 'leg_nrm', 'leg_ao', 'shoe_pos', 'shoe_idx', 'sdf', 'foot'].map(bin));
 const legPos = new Float32Array(legPosB), legNrm = new Float32Array(legNrmB), legAo = new Uint8Array(legAoB);
 
 // ------------------------------------------------------------------ 距离场
 const SD = meta.sdf, [NX, NY, NZ] = SD.dims, [OX, OY, OZ] = SD.origin, CELL = SD.cell;
 const sdfData = new Float32Array(NX * NY * NZ);
 { const s = new Int16Array(sdfB), k = SD.range / 32767; for (let i = 0; i < s.length; i++) sdfData[i] = s[i] * k; }
+// Ease the shins toward the Rose Lab stance, leaving the knees and skirt unchanged.
+let wear = 0;
+const spread = y => 1 - THREE.MathUtils.smoothstep(y, .30, .525);
 function sdf(x, y, z) {
+  if (wear !== 2 && y < .525) {
+    const w = spread(y);
+    x -= Math.sign(x) * .017 * w; z += .021 * w;
+  }
   let fx = (x - OX) / CELL, fy = (y - OY) / CELL, fz = (z - OZ) / CELL;
   fx = fx < 0 ? 0 : fx > NX - 1.001 ? NX - 1.001 : fx;
   fy = fy < 0 ? 0 : fy > NY - 1.001 ? NY - 1.001 : fy;
@@ -62,11 +71,20 @@ function circAt(leg, s) {                                                       
 }
 const tears = createTears(meta.leg.length, circAt);
 const mats = makeMaterials(meta, dispTex, tears.tex, tears.texel), U = mats.U;
-const picks = [];
+const stance = legPos.slice();
+for (let i = 0; i < stance.length; i += 3) {
+  const w = spread(legPos[i + 1]);
+  stance[i] += (i < stance.length / 2 ? -1 : 1) * .017 * w;
+  stance[i + 2] -= .021 * w;
+}
+const picks = [], feet = [], fabrics = [], footData = readFoot(footB);
 for (const k of [0, 1]) {
-  const g = legGeometry(meta, legPos, legNrm, legAo, k);
+  const g = legGeometry(meta, stance, legNrm, legAo, k);
   const skin = new THREE.Mesh(g, mats.skin(k)); skin.castShadow = skin.receiveShadow = true; bodyGroup.add(skin);
   const fab = new THREE.Mesh(g, mats.fabric(k)); fab.receiveShadow = true; fab.renderOrder = 2; fab.frustumCulled = false; bodyGroup.add(fab);
+  fabrics.push(fab);
+  const foot = createFoot(footData, k, g, mats, meta);
+  feet.push(foot); bodyGroup.add(foot.mesh, foot.fabric);
   // 解算网格：平时不显示，只用来做射线检测；勾选“线框”时画出来
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(legs[k].x, 3).setUsage(THREE.DynamicDrawUsage));
   pg.setIndex(new THREE.BufferAttribute(legs[k].idx, 1)); pg.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 3);
@@ -74,7 +92,7 @@ for (const k of [0, 1]) {
   pick.visible = false; pick.userData.leg = k; pick.renderOrder = 3; pick.frustumCulled = false; bodyGroup.add(pick); picks.push(pick);
 }
 
-const SHOES = [['黑漆皮', 0x0b0b0d, 0.16, 1], ['裸色', 0xc79a80, 0.3, 0.7], ['酒红', 0x4d0a16, 0.2, 1], ['白', 0xe9e5df, 0.3, 0.6], ['不穿鞋', null]];
+const SHOES = [['黑漆皮', 0x0b0b0d, 0.16, 1], ['裸色', 0xc79a80, 0.3, 0.7], ['酒红', 0x4d0a16, 0.2, 1], ['白', 0xe9e5df, 0.3, 0.6]];
 const shoeMat = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, clearcoatRoughness: 0.08, envMapIntensity: 1 });
 const soleMat = new THREE.MeshPhysicalMaterial({ color: 0x15110f, roughness: 0.42, side: THREE.DoubleSide });
 const shoes = new THREE.Group(); bodyGroup.add(shoes);
@@ -115,6 +133,8 @@ function ripSound() {
 
 // ------------------------------------------------------------------ 交互：抓取、拉破
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), plane = new THREE.Plane(), tmp = new THREE.Vector3();
+const motion = createMotion(feet, bodyGroup, fly);
+let footGrab = false;
 let grab = null, tension = 0, flight = null;
 const state = { d: 20, tight: 0.6 };
 const tearLimit = () => 0.215 - 0.06 * state.tight + 0.0005 * state.d;           // 越紧、越薄的丝袜越容易拉破
@@ -123,7 +143,15 @@ const uvOf = (i) => { const { SC, SR, length } = legs[0]; return { u: (i % SC) /
 renderer.domElement.addEventListener('pointerdown', (ev) => {
   flight = null; if (ev.button !== 0) return;
   setRay(ev);
-  const hit = ray.intersectObjects([...picks, skMesh], false)[0]; if (!hit) return;
+  if (grab || footGrab) return;
+  const hit = ray.intersectObjects(wear ? [...picks, skMesh] : [skMesh], false)[0];
+  if (motion.down(ray, ev, hit?.distance ?? Infinity)) {
+    footGrab = true; controls.enabled = false;
+    renderer.domElement.setPointerCapture(ev.pointerId);
+    renderer.domElement.style.cursor = 'grabbing'; $('hint').classList.add('gone');
+    return;
+  }
+  if (!hit) return;
   const isSt = hit.object !== skMesh, cloth = isSt ? legs[hit.object.userData.leg] : SK, locked = isSt ? cloth.fixed : cloth.pinned;
   const local = isSt ? bodyGroup.worldToLocal(hit.point.clone()) : hit.point.clone();
   let best = hit.face.a, bd = 1e9;
@@ -143,6 +171,7 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
   renderer.domElement.style.cursor = 'grabbing'; $('hint').classList.add('gone');
 }, true);
 renderer.domElement.addEventListener('pointermove', (ev) => {
+  if (footGrab) { motion.move(ev); return; }
   if (!grab) return;
   setRay(ev); if (!ray.ray.intersectPlane(plane, tmp)) return;
   if (grab.isSt) bodyGroup.worldToLocal(tmp);
@@ -156,6 +185,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   grab.target.copy(grab.start).add(d);
 });
 function release() {
+  if (footGrab) { motion.release(); footGrab = false; controls.enabled = true; renderer.domElement.style.cursor = ''; }
   if (!grab) return;
   if (grab.isSt) grab.cloth.free.fill(1); else SK.grabbed.fill(0);
   grab = null; controls.enabled = true; renderer.domElement.style.cursor = '';
@@ -165,14 +195,19 @@ addEventListener('pointerup', release); addEventListener('pointercancel', releas
 // ------------------------------------------------------------------ 镜头：绕着目标走弧线，不会从腿里穿过去
 const VIEWS = {
   full: [[-0.62, 0.62, 2.78], [0, 0.505, 0]], back: [[0.75, 0.6, -2.75], [0, 0.505, 0]], side: [[-2.35, 0.55, 1.2], [0, 0.44, 0.03]],
-  knee: [[-0.40, 0.60, 0.98], [-0.01, 0.50, 0.02]], foot: [[-0.62, 0.36, 0.72], [0, 0.085, 0.055]], macro: [[-0.115, 0.415, 0.205], [-0.062, 0.40, 0.03]],
+  knee: [[-0.40, 0.60, 0.98], [-0.01, 0.50, 0.02]], foot: [[0.386, 0.539, 0.76], [0, 0.096, 0.032]], macro: [[-0.115, 0.415, 0.205], [-0.062, 0.40, 0.03]],
 };
 const sa = new THREE.Spherical(), sb = new THREE.Spherical();
 function fly(name, instant) {
-  const [p, t] = VIEWS[name], p1 = new THREE.Vector3(...p), t1 = new THREE.Vector3(...t);
+  const [p, t] = name === 'foot' && wear === 2 ? [[.444, .514, .892], [0, .068, .087]] : VIEWS[name], p1 = new THREE.Vector3(...p), t1 = new THREE.Vector3(...t);
   if (innerWidth <= 720) {                                                       // 手机上面板占了下半屏：退远一点，让同样的内容落进剩下的画面
     const k = (innerHeight - 60) / Math.max(160, $('panel').getBoundingClientRect().top - 60) * Math.tan(12 * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360);
     p1.sub(t1).multiplyScalar(Math.max(1, k)).add(t1);
+  }
+  if (name === 'foot') {
+    const visibleWidth = innerWidth - (innerWidth > 720 && !$('panel').classList.contains('folded') ? 308 : 0);
+    const distance = .365 * innerHeight / (2 * visibleWidth * Math.tan(camera.fov * Math.PI / 360));
+    if (p1.distanceTo(t1) < distance) p1.sub(t1).setLength(distance).add(t1);
   }
   if (instant) { camera.position.copy(p1); controls.target.copy(t1); flight = null; return; }
   sa.setFromVector3(camera.position.clone().sub(controls.target)); sb.setFromVector3(p1.sub(t1));
@@ -223,7 +258,7 @@ function drawCards() {                                                          
       for (let k = -8; k < 16; k++) { g.moveTo(k * 15, 0); g.lineTo(k * 15 + H * 0.62, H); g.moveTo(k * 15, 0); g.lineTo(k * 15 - H * 0.62, H); } g.stroke();
     } else { g.globalAlpha = Math.min(0.94, 1 - Math.pow(1 - 0.018, st.d * 1.35)); g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
     if (st.pat) {
-      const o = document.createElement('canvas'); o.width = o.height = 512; const h = o.getContext('2d'); h.drawImage(pattern(st.pat).image, 0, 0);
+      const o = document.createElement('canvas'); o.width = o.height = 512; const h = o.getContext('2d', { willReadFrequently: true }); h.drawImage(pattern(st.pat).image, 0, 0);
       const px = h.getImageData(0, 0, 512, 512); for (let q = 0; q < px.data.length; q += 4) px.data[q + 3] = px.data[q]; h.putImageData(px, 0, 0);
       h.globalCompositeOperation = 'source-in'; h.fillStyle = col; h.fillRect(0, 0, 512, 512);
       const z = { stripes: 26, floral: 92 }[st.pat] ?? 56; g.globalAlpha = st.amt; for (let x = 0; x < W; x += z) for (let y = 0; y < H; y += z) g.drawImage(o, x, y, z, z); g.globalAlpha = 1;
@@ -241,15 +276,24 @@ for (const st of STYLES) {
 }
 swatches($('colors'), COLORS, (c) => css(c[1]), ([n, h]) => { U.uColor.value.setHex(h); $('colorName').textContent = n; drawCards(); });
 swatches($('skins'), SKINS, (c) => css(c[1]), ([, h]) => { U.uSkin.value.setHex(h); drawCards(); });
+swatches($('polish'), [['原色', null], ['玫瑰', 0xbb5863], ['红棕', 0x7d1d26], ['奶白', 0xfff0df], ['墨蓝', 0x172135], ['松绿', 0x266962]],
+  c => c[1] && css(c[1]), ([, h]) => { U.uPaint.value = h ? 1 : 0; if (h) U.uPolish.value.setHex(h); });
 swatches($('shoes'), SHOES, (c) => (c[1] === null ? null : css(c[1])), ([, h, r, cc]) => {
-  shoes.visible = h !== null; U.uShoe.value = h === null ? 0 : 1;
-  if (h !== null) { shoeMat.color.setHex(h); shoeMat.roughness = r; shoeMat.clearcoat = cc; }
+  shoeMat.color.setHex(h); shoeMat.roughness = r; shoeMat.clearcoat = cc;
 });
 swatches($('skirts'), SKIRTS, (c) => c[1], (_, i) => setSkirt(i), 1);
 swatches($('bgs'), BACKDROPS.map((b) => [b.name, b.hi]), (c) => css(c[1]), (_, i) => stage.setBackdrop(i, U));
-LENGTHS.forEach(([name, top, cuff], i) => {
+let lengthChoice = 0;
+function selectLength(i) {
+  lengthChoice = i;
+  const [, top, cuff] = LENGTHS[i];
+  U.uTopS.value = i === 3 && wear !== 2 ? .582 : top;
+  U.uCuff.value = cuff;
+  Array.from($('lengths').children).forEach((q, j) => q.classList.toggle('on', j === i));
+}
+LENGTHS.forEach(([name], i) => {
   const b = document.createElement('button'); b.type = 'button'; b.textContent = name; b.className = i ? '' : 'on'; $('lengths').appendChild(b);
-  b.onclick = () => { U.uTopS.value = top; U.uCuff.value = cuff; for (const q of $('lengths').children) q.classList.toggle('on', q === b); };
+  b.onclick = () => selectLength(i);
 });
 ready = true; setStyle(STYLES[0]); drawCards();
 const bind = (id, fn) => { $(id).oninput = (e) => fn(+e.target.value); fn(+$(id).value); };
@@ -257,18 +301,56 @@ $('denier').oninput = (e) => setDenier(+e.target.value);
 $('gloss').oninput = (e) => setGloss(+e.target.value);
 bind('tight', (t) => { state.tight = t; U.uLoose.value = 1.15 - 1.05 * t; for (const l of legs) l.soft = 0.25 + (1 - t) * 2.6; });
 bind('wind', (w) => { wind.strength = w; });
-$('wire').onchange = (e) => { for (const p of picks) p.visible = e.target.checked; };
+$('wire').onchange = (e) => { for (const p of picks) p.visible = !!wear && e.target.checked; };
 $('fold').onclick = () => { const f = $('panel').classList.toggle('folded'); $('fold').setAttribute('aria-expanded', String(!f)); $('fold').textContent = f ? '展开' : '收起'; };
 let twistT = -1;
 $('twist').onclick = () => { twistT = 0; };
 $('repair').onclick = () => { tears.repair(); $('repair').hidden = true; };
+function setWear(mode) {
+  const reframe = (wear === 2) !== (mode === 2) && controls.target.y < .15;
+  release(); wear = mode;
+  const heels = wear === 2;
+  U.uWear.value = +!!wear; U.uShoe.value = +heels; shoes.visible = heels;
+  $('footPanel').hidden = heels; $('stockPanel').hidden = !wear; $('shoeRow').hidden = !heels;
+  Array.from($('wear').children).forEach((b, i) => { b.classList.toggle('on', mode === i); b.setAttribute('aria-pressed', String(mode === i)); });
+  motion.setWear(mode); selectLength(lengthChoice);
+  for (const [k, l] of legs.entries()) {
+    const pos = heels ? legPos : stance;
+    const { cols, rows, subdiv } = meta.leg, base = k * cols * rows;
+    const attr = fabrics[k].geometry.attributes.position;
+    for (let r = 0; r < rows; r++) {
+      const row = r * (cols + 1), start = (base + r * cols) * 3;
+      attr.array.set(pos.subarray(start, start + cols * 3), row * 3);
+      attr.copyAt(row + cols, attr, row);
+      if (r % subdiv) continue;
+      for (let c = 0; c < cols; c += subdiv) {
+        const a = start + c * 3;
+        l.rest.set(pos.subarray(a, a + 3), (r / subdiv * l.SC + c / subdiv) * 3);
+      }
+    }
+    attr.needsUpdate = true;
+    l.reset();
+    const cut = Math.floor(JOIN / meta.leg.subdiv);
+    l.fixed.fill(0, l.SC * 2); l.fixed.fill(1, l.SC * (heels ? l.toe : cut - 1));
+    picks[k].geometry.setDrawRange(0, heels ? Infinity : cut * l.SC * 6);
+    picks[k].visible = !!wear && $('wire').checked;
+    fabrics[k].geometry.setDrawRange(0, heels ? Infinity : JOIN * meta.leg.cols * 6);
+    fabrics[k].visible = !!wear;
+    feet[k].mesh.visible = !heels; feet[k].fabric.visible = wear === 1;
+  }
+  if (reframe) fly('foot');
+  $('hint').textContent = wear ? '拖动丝袜或裙摆，滚轮放大查看针脚。' : '拖动脚趾或脚背摆姿，拖空白处旋转视角。';
+}
+Array.from($('wear').children).forEach((b, i) => { b.onclick = () => setWear(i); });
+setWear(0);
 $('reset').onclick = () => {
+  motion.reset();
   release(); for (const l of legs) l.reset();
   SK.x.set(SK.calm); SK.p.set(SK.calm); SK.v.fill(0); twistT = -1; bodyGroup.rotation.y = 0; $('repair').onclick(); fly('full');
 };
 
 // ------------------------------------------------------------------ 主循环
-fly('full', true); $('loading').remove();
+fly('foot', true); $('loading').remove();
 const clock = new THREE.Clock(); let acc = 0, frames = 0, fpsT = 0, shownTension = 0, slow = 0, time = 0;
 let shift = null;
 function layout() {                                                              // 面板占掉的地方不算画面：把腿摆到剩余区域的正中
@@ -278,6 +360,7 @@ function layout() {                                                             
   camera.setViewOffset(innerWidth, innerHeight, shift[0], shift[1], innerWidth, innerHeight);
 }
 function tick(real) {
+  motion.step(real);
   const dt = 1 / 60; acc = Math.min(acc + real, dt * 2); time += real;
   while (acc >= dt) {
     acc -= dt;
@@ -313,5 +396,5 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-window.__sim = { legs, SK, U, camera, controls, bodyGroup, tears, tick, fly, setStyle, STYLES, state, stage, grabState: () => grab };
+window.__sim = { legs, feet, motion, SK, U, camera, controls, bodyGroup, tears, tick, fly, setStyle, STYLES, state, stage, grabState: () => grab };
 frame();

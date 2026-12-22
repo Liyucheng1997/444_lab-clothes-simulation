@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>布料模拟 · 丝袜与百褶裙</title>
+<link rel="icon" href="data:,">
+<title>布料模拟 · 足部与丝袜</title>
 <style>
   :root{--ink:#2b2724;--sub:#75695f;--line:rgba(60,45,35,.13);--on:#8a5a3c}
   html,body{margin:0;height:100%;background:#b5aea6;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--ink)}
@@ -56,7 +57,18 @@
   #tension.hot i{background:#c2452b}
   #fps{position:fixed;left:16px;top:14px;font-size:12px;color:rgba(60,45,35,.55);pointer-events:none}
   #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#5b5149;background:#c9c2ba}
+  #wear{margin:12px 0}
+  #moves{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  #moves button{background:#80604412;border:1px solid var(--line);border-radius:10px;padding:9px 0;font-size:12px}
+  #moves button:last-child{grid-row:1;grid-column:1/-1}
+  #moves .on,#challenge.on{background:var(--on);color:white}
+  #tip,#result{color:var(--sub);font-size:12px;line-height:1.55;margin:9px 0}
+  #result{color:var(--on);font-weight:600}
+  #challenge{flex:1.5}
+  #game{position:fixed;top:24px;left:calc(50% - 154px);transform:translateX(-50%);border-radius:24px;background:#30271ff0;color:white;font-size:14px;padding:11px 20px;white-space:nowrap;pointer-events:none}
+  #game b{color:#ffcb90;margin-right:14px}
   @media (max-width:720px){
+    #game{top:62px;left:50%}
     #panel{top:auto;bottom:0;left:0;right:0;width:auto;max-height:46%;border-radius:20px 20px 0 0}
     #styles{grid-template-columns:repeat(6,minmax(0,1fr))}
     #views{bottom:auto;top:12px}#views button{padding:7px 10px}#hint{display:none}#fps{display:none}
@@ -70,7 +82,21 @@
 <div id="loading">正在加载模型…</div>
 <div id="fps"></div>
 <div id="panel">
-  <header><h1>丝袜</h1><button id="fold" type="button" aria-expanded="true">收起</button></header>
+  <header><h1>足部与丝袜</h1><button id="fold" type="button" aria-expanded="true">收起</button></header>
+  <div class="tabs" id="wear"><button>光脚</button><button>丝袜</button><button>高跟鞋</button></div>
+  <section id="footPanel">
+    <h2>足部动作<em id="moveName"></em></h2>
+    <div id="moves"></div>
+    <div class="row"><label for="tempo">速度</label><input id="tempo" type="range" min="0.3" max="2" step="0.1" value="1"><output id="tempoV">1×</output></div>
+    <div class="row"><label for="amount">幅度</label><input id="amount" type="range" min="0" max="100" value="80"><output id="amountV">80%</output></div>
+    <div class="tabs" id="which"><button>画面左脚</button><button>双脚</button><button>画面右脚</button></div>
+    <p id="tip">轻点脚趾会回弹，上下拖动可单独弯曲。拖脚背转动脚踝，按 A / D 点地。</p>
+    <div class="row"><label>甲色</label><div class="seg" id="polish"></div></div>
+    <div class="btns"><button id="focusFoot">看足部</button><button id="challenge" class="main">20 秒踩点</button></div>
+    <div id="result" role="status"></div>
+    <hr>
+  </section>
+  <section id="stockPanel">
   <h2>款式<em id="styleName"></em></h2>
   <div id="styles"></div>
   <h2>颜色<em id="colorName"></em></h2>
@@ -81,14 +107,16 @@
   <div class="row"><label for="gloss">光泽</label><small>哑</small><input id="gloss" type="range" min="0" max="1" step="0.01" value="0.45"><small>亮</small></div>
   <div class="row"><label for="tight">松紧</label><small>松</small><input id="tight" type="range" min="0" max="1" step="0.01" value="0.6"><small>紧</small></div>
   <hr>
+  </section>
   <div class="row"><label>短裙</label><div class="seg" id="skirts"></div></div>
-  <div class="row"><label>鞋子</label><div class="seg" id="shoes"></div></div>
+  <div id="shoeRow" class="row"><label>鞋子</label><div class="seg" id="shoes"></div></div>
   <div class="row"><label>肤色</label><div class="seg" id="skins"></div></div>
   <div class="row"><label>背景</label><div class="seg" id="bgs"></div></div>
   <div class="row"><label for="wind">风力</label><input id="wind" type="range" min="0" max="8" step="0.1" value="1"></div>
   <div class="row checks"><label><input id="sound" type="checkbox" checked>撕裂声</label><label><input id="wire" type="checkbox">解算网格</label></div>
   <div class="btns"><button id="twist" class="main" type="button">扭一下</button><button id="repair" type="button" hidden>补好</button><button id="reset" type="button">重置</button></div>
 </div>
+<div id="game" hidden></div>
 <div id="tension"><i></i></div>
 <div id="hint">按住丝袜或裙摆可以拉扯，拉过头会破。<br>滚轮推近能看清针脚。</div>
 <nav id="views" aria-label="视角"><button type="button" data-v="full">全身</button><button type="button" data-v="side">侧面</button><button type="button" data-v="back">背面</button><button type="button" data-v="knee">膝部</button><button type="button" data-v="foot">足部</button><button type="button" data-v="macro">微距</button></nav>

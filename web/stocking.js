@@ -137,12 +137,28 @@ export function legGeometry(meta, pos, nrm, ao, leg) {
 const VERT = `
 #include <common>
 #include <shadowmap_pars_vertex>
+#ifdef NAIL
+attribute vec3 aRose; attribute float aNail; varying float vNail; varying vec3 vRose;
+#endif
 attribute vec3 aTu, aTv; attribute float aAo;
-uniform highp sampler2D uDisp; uniform float uLeg, uTopS, uCuff, uLen, uShell; uniform vec2 uSim;
+uniform highp sampler2D uDisp; uniform float uWear, uLeg, uTopS, uCuff, uLen, uShell; uniform vec2 uSim;
 varying vec3 vN, vU, vW, vViewPosition, vObj; varying vec2 vUvS; varying float vLu, vLv, vAo, vLift, vRu;
 vec4 bw(float t){ float a = 1. - t; return vec4(a*a*a, 3.*t*t*t - 6.*t*t + 4., 3.*a*a*a - 6.*a*a + 4., t*t*t) / 6.; }
 vec4 bd(float t){ float a = 1. - t; return vec4(-a*a, 3.*t*t - 4.*t, -3.*a*a + 4.*a, t*t) * .5; }
 void main(){
+  #ifdef FOOT
+    vec3 n = normal;
+    vec3 P = position + normal * (mix(.0011, .0005, smoothstep(.23, .279, position.y)) * uShell);
+    vUvS = uv; vLv = 1.; vAo = aAo; vLift = 0.; vObj = position;
+    #ifdef NAIL
+      vNail = aNail; vRose = aRose;
+      vLu = .235; vRu = vLu; vU = vec3(0.); vW = vec3(0.);
+    #else
+      vLu = clamp(length(aTu), .095, .44); vRu = vLu;
+      vU = normalize(normalMatrix * aTu); vW = normalize(normalMatrix * (-aTv));
+    #endif
+    vN = normalize(normalMatrix * n);
+  #else
   // 三次 B 样条取位移及其导数
   float fc = uv.x * uSim.x, fr = uv.y / uLen * (uSim.y - 1.);
   float ic = floor(fc), ir = floor(fr); vec4 wx = bw(fc - ic), wy = bw(fr - ir), dx = bd(fc - ic), dy = bd(fr - ir);
@@ -154,14 +170,19 @@ void main(){
   vec3 tu = aTu + Du * uShell, tv = aTv + Dv * uShell, c0 = cross(aTu, aTv); float sg = sign(dot(c0, normal));
   vec3 n0 = normalize(c0) * sg, n1 = normalize(cross(tu, tv)) * sg, n = normalize(normal + (n1 - n0));
   // 袜口：松紧带把皮肤勒进去一点，上缘的肉微微鼓出来
-  float q = (uv.y - uTopS - uCuff * .5) / .013, b = (uv.y - uTopS + .016) / .016, on = step(.02, uTopS);
+  float q = (uv.y - uTopS - uCuff * .5) / .013, b = (uv.y - uTopS + .016) / .016, on = uWear * step(.02, uTopS);
   float sq = on * (-.0019 * exp(-q * q * .5) + .0011 * exp(-b * b * .5));
   float dsq = on * (.0019 * q / .013 * exp(-q * q * .5) - .0011 * b / .016 * exp(-b * b * .5));
   n = normalize(n - normalize(aTv) * dsq);
   vec3 P = position + normal * (sq + uShell * (.0005 + .0007 * on * smoothstep(uCuff + .003, uCuff - .001, uv.y - uTopS))) + D * uShell;
   vUvS = uv; vLu = length(tu); vRu = length(aTu); vLv = length(tv) / max(length(aTv), 1e-4); vAo = aAo; vLift = length(D); vObj = position;
   vN = normalize(normalMatrix * n); vU = normalize((modelViewMatrix * vec4(tu, 0.)).xyz); vW = normalize((modelViewMatrix * vec4(-tv, 0.)).xyz);
+  #endif
   vec4 mv = modelViewMatrix * vec4(P, 1.); vViewPosition = -mv.xyz; gl_Position = projectionMatrix * mv;
+  #if defined(FOOT) && !defined(NAIL)
+    // Keep fine intersections of the skinned mesh and the knitted envelope inside the shell.
+    gl_Position.z -= .00042 * (1. - smoothstep(.243, .28, position.y));
+  #endif
   vec3 transformedNormal = vN; vec4 worldPosition = modelMatrix * vec4(P, 1.);
   #include <shadowmap_vertex>
 }`;
@@ -207,6 +228,9 @@ vec2 netDist(vec2 k, out vec4 dir){
 
 const SKIN = COMMON + `
 uniform vec3 uSkin;
+#ifdef NAIL
+uniform vec3 uPolish; uniform float uPaint; varying float vNail; varying vec3 vRose;
+#endif
 void main(){
   if (uShoe > .5 && vUvS.y > uToeS) discard;
   vec3 V = normalize(vViewPosition), N = normalize(vN);
@@ -246,6 +270,28 @@ void main(){
   vec3 col = alb * dif * through + spec * (1. - .85 * cov) * (1. - .3 * blotch);
   col += uSky * uAmb * .05 * pow(1. - clamp(dot(N, V), 0., 1.), 4.) * ao * (1. - cov);
   gl_FragColor = vec4(col, 1.);
+  if (uShoe < .5) col *= mix(vec3(1.,.945,1.065), vec3(1.), smoothstep(.3,.52,vObj.y));
+  gl_FragColor.rgb = col;
+  #ifdef NAIL
+    // Restore Rose Lab's display-space light bake and two glossy nail highlights.
+    vec3 nn = inverseTransformDirection(N, viewMatrix);
+    vec3 eye = inverseTransformDirection(V, viewMatrix);
+    vec3 key = normalize(vec3(-2.45,3.,1.62) - vObj / .106);
+    float facing = clamp(.52 + .48 * dot(nn, key), 0., 1.);
+    float shine = max(0., dot(nn, normalize(eye + key)));
+    vec3 rose = mix(vRose, vec3(.82,.555,.472)*max(.24,vRose.r), .045);
+    rose += .021 + .029 * pow(shine,14.) + .032 * pow(1.-clamp(dot(nn,eye),0.,1.),3.);
+    rose += .019*(n31(vObj*3400.)-.5) + .012*(n31(vObj*760.)-.5) + .009*(h21(gl_FragCoord.xy)-.5);
+    vec3 nail = mix(vec3(.69,.443,.405),vec3(.985,.82,.775),facing);
+    nail = mix(nail, pow(uPolish,vec3(.4545)) * (.68+.48*facing), uPaint);
+    nail += .24*pow(shine,53.)+.13*pow(max(0.,dot(nn,normalize(eye+vec3(.6,.64,.5)))),80.);
+    rose = mix(rose, nail, vNail);
+    // Invert the studio post pass before the stocking blends in linear space.
+    vec3 rgb = pow(clamp((rose+.055)/1.055,.0,.999),vec3(2.4));
+    rgb = mix(rgb, .22-.78*log(max(vec3(.0001),(1.-rgb)/.78)), step(.22,rgb));
+    rgb *= mix(uSkin / vec3(.896,.624,.485),vec3(1.),vNail);
+    gl_FragColor.rgb = mix(rgb * through, col, smoothstep(.195,.270,vObj.y));
+  #endif
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -362,12 +408,15 @@ export function makeMaterials(meta, dispTex, maskTex, maskSize) {
     uDisp: v(dispTex), uSim: v(new THREE.Vector2(L.simCols, L.simRows)), uLen: v(L.length), uKnit: v(tex), uLut: v(lutTex), uPat: v(null), uMask: v(maskTex), uTexel: v(maskSize),
     uSky: v(new THREE.Color()), uGround: v(new THREE.Color()), uAmb: v(1), uColor: v(new THREE.Color()), uSkin: v(new THREE.Color()),
     uYarn: v(0.05), uDen: v(20), uTopS: v(0), uCuff: v(0.03), uPatAmt: v(0), uPatRep: v(new THREE.Vector2(10, 0.04)), uRib: v(0), uSeam: v(0), uNet: v(new THREE.Vector2()),
-    uShoe: v(1), uToeS: v(meta.toeRow * ds), uWear: v(1), uGloss: v(0.5), uLoose: v(0.5) };
+    uPaint: v(0), uPolish: v(new THREE.Color()), uShoe: v(1), uToeS: v(meta.toeRow * ds), uWear: v(1), uGloss: v(0.5), uLoose: v(0.5) };
   const make = (frag, leg, shell, extra) => {
     const m = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, lights: true, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...extra });
     Object.assign(m.uniforms, U, { uLeg: v(leg), uShell: v(shell), receiveShadow: v(true) }); return m;
   };
-  return { U, skin: (leg) => make(SKIN, leg, 0, {}), fabric: (leg) => make(FABRIC, leg, 1, { transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: false }) };
+  return { U,
+    foot: (leg) => make(SKIN, leg, 0, { defines: { FOOT: 1, NAIL: 1 } }),
+    sock: (leg) => make(FABRIC, leg, 1, { defines: { FOOT: 1 }, transparent: true, depthWrite: false }),
+    skin: (leg) => make(SKIN, leg, 0, {}), fabric: (leg) => make(FABRIC, leg, 1, { transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: false }) };
 }
 // D 数 -> 纱线半径（毫米）
 export const yarnRadius = (D) => 0.0084 * Math.pow(D, 0.68);

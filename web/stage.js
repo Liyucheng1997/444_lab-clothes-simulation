@@ -1,7 +1,8 @@
 // 影棚：无缝背景、柔光箱环境反射、布光，以及在线性空间里混合的后期
 import * as THREE from 'three';
 
-export const BACKDROPS = [   // 中心亮色, 边缘暗色, 天光, 地面反光, 环境光强, 影子浓度
+export const BACKDROPS = [
+  { name: '暖杏', hi: 0xf6e9db, lo: 0xc3ac98, sky: 0xfff5f0, ground: 0xc59f89, amb: 0.68, sh: 0.08 },   // 中心亮色, 边缘暗色, 天光, 地面反光, 环境光强, 影子浓度
   { name: '暖灰', hi: 0xd8d2ca, lo: 0x8f8780, sky: 0xf4f1ec, ground: 0x9c8a7c, amb: 0.60, sh: 0.34 },
   { name: '米白', hi: 0xf3efe9, lo: 0xc4bcb2, sky: 0xfffcf6, ground: 0xc9b5a2, amb: 0.82, sh: 0.26 },
   { name: '灰蓝', hi: 0x8f9aa6, lo: 0x39424d, sky: 0xe3ebf5, ground: 0x5d5652, amb: 0.55, sh: 0.42 },
