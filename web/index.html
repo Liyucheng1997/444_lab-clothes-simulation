@@ -5,36 +5,62 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>布料模拟 · 丝袜与百褶裙</title>
 <style>
-  html,body{margin:0;height:100%;background:#1a2028;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:#eef1f4}
-  canvas{display:block;touch-action:none;cursor:grab}
-  #panel{position:fixed;top:16px;right:16px;width:238px;padding:14px 16px 12px;border-radius:16px;border:1px solid rgba(255,255,255,.14);
-    background:rgba(24,32,40,.58);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);font-size:13px;user-select:none}
-  #panel h1{font-size:14px;margin:0 0 10px;font-weight:600;letter-spacing:.04em}
-  .row{display:flex;align-items:center;justify-content:space-between;margin:9px 0;gap:8px}
-  .row label{flex:0 0 64px;color:#bcc5ce}
-  .row output{flex:0 0 34px;text-align:right;color:#bcc5ce;font-variant-numeric:tabular-nums;font-size:12px}
-  .row input[type=range]{flex:1;accent-color:#d9b98a;min-width:0}
-  .row input[type=checkbox]{accent-color:#d9b98a}
-  .seg{display:flex;gap:7px}
-  .sw{width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.18);cursor:pointer;box-sizing:border-box}
-  .sw.on{border-color:#e9cfa6}
-  .checks{display:flex;gap:16px;color:#bcc5ce}
-  .checks label{display:flex;align-items:center;gap:6px;cursor:pointer}
-  .btns{display:flex;gap:8px;margin-top:12px}
-  button{flex:1;background:#eceee6;color:#27333b;border:0;border-radius:999px;padding:7px 0;font-size:13px;cursor:pointer;font-family:inherit}
-  button.ghost{background:rgba(255,255,255,.13);color:#eef1f4}
-  button:active{transform:translateY(1px)}
+  :root{--ink:#2b2724;--sub:#75695f;--line:rgba(60,45,35,.13);--on:#8a5a3c}
+  html,body{margin:0;height:100%;background:#b5aea6;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--ink)}
+  body>canvas{display:block;touch-action:none;cursor:grab}
+  button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--on);outline-offset:2px}
   [hidden]{display:none!important}
-  #hint{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);font-size:12px;color:#d5dbe1;padding:7px 14px;border-radius:999px;
-    background:rgba(24,32,40,.5);pointer-events:none;white-space:nowrap;transition:opacity .5s}
+  #panel{position:fixed;top:16px;right:16px;width:292px;max-height:calc(100% - 32px);box-sizing:border-box;padding:14px 16px 16px;border-radius:20px;overflow-y:auto;scrollbar-width:thin;
+    background:rgba(250,247,243,.86);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 10px 40px rgba(50,35,25,.16);font-size:13px;user-select:none}
+  #panel header{display:flex;align-items:baseline;justify-content:space-between}
+  #panel h1{font-size:15px;margin:0;font-weight:600}
+  #fold{font-size:12px;color:var(--sub);padding:4px 0 4px 12px}
+  #panel.folded>:not(header){display:none}
+  h2{display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin:14px 0 8px;color:var(--ink)}
+  h2 em{font-style:normal;font-weight:400;color:var(--sub)}
+  #styles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 7px}
+  .card{display:block;text-align:center}
+  .card canvas{display:block;width:100%;border-radius:10px;box-shadow:0 0 0 1px var(--line)}
+  .card span{display:block;font-size:11px;line-height:1.3;margin-top:4px;color:var(--sub);white-space:nowrap}
+  .card.on canvas{box-shadow:0 0 0 2px #faf7f3,0 0 0 4px var(--on)}
+  .card.on span{color:var(--ink);font-weight:600}
+  .seg{display:flex;flex-wrap:wrap;gap:8px}
+  #colors{display:grid;grid-template-columns:repeat(10,1fr);gap:0;justify-items:center}
+  .sw{width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(60,45,35,.2)}
+  .sw.on{box-shadow:0 0 0 2px #faf7f3,0 0 0 4px var(--on)}
+  .sw.none{background:linear-gradient(135deg,transparent 46%,#b4533c 46% 54%,transparent 54%) #fff}
+  .tabs{display:flex;background:rgba(80,60,45,.09);border-radius:999px;padding:3px}
+  .tabs button{flex:1;padding:6px 0;border-radius:999px;font-size:12px;color:var(--sub)}
+  .tabs .on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 4px rgba(50,35,25,.16)}
+  .row{display:flex;align-items:center;gap:10px;margin:10px 0;min-height:22px}
+  .row label:first-child{flex:0 0 40px;color:var(--sub)}
+  .row output{flex:0 0 38px;text-align:right;color:var(--sub);font-variant-numeric:tabular-nums;font-size:12px}
+  .row input[type=range]{flex:1;min-width:0;accent-color:var(--on)}
+  .row small{color:var(--sub);font-size:11px}
+  hr{border:0;border-top:1px solid var(--line);margin:14px 0 4px}
+  .checks{gap:18px}.checks label{display:flex;align-items:center;gap:6px;cursor:pointer;flex:none!important;color:var(--sub)}
+  .checks input{accent-color:var(--on);margin:0}
+  .btns{display:flex;gap:8px;margin-top:12px}
+  .btns button{flex:1;padding:9px 0;border-radius:999px;font-size:13px;background:rgba(80,60,45,.1)}
+  .btns .main{background:var(--ink);color:#faf7f3}
+  .btns button:active,#views button:active{transform:translateY(1px)}
+  #views{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:999px;background:rgba(250,247,243,.82);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 6px 24px rgba(50,35,25,.14)}
+  #views button{padding:8px 15px;border-radius:999px;font-size:13px;white-space:nowrap}
+  #views button:hover{background:rgba(80,60,45,.1)}
+  #hint{position:fixed;left:20px;bottom:30px;max-width:15em;line-height:1.6;font-size:12px;color:#4d443d;pointer-events:none;transition:opacity .5s}
   #hint.gone{opacity:0}
-  #tension{position:fixed;left:50%;bottom:64px;width:170px;height:4px;margin-left:-85px;border-radius:2px;background:rgba(255,255,255,.16);
-    opacity:0;transition:opacity .2s;pointer-events:none;overflow:hidden}
+  #tension{position:fixed;left:50%;bottom:78px;width:170px;height:4px;margin-left:-85px;border-radius:2px;background:rgba(60,45,35,.2);opacity:0;transition:opacity .2s;pointer-events:none;overflow:hidden}
   #tension.show{opacity:1}
-  #tension i{display:block;height:100%;width:0;background:#e9e4d6;border-radius:2px}
-  #tension.hot i{background:#f0a37c}
-  #fps{position:fixed;left:16px;top:14px;font-size:12px;color:rgba(255,255,255,.4);pointer-events:none}
-  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#aab3bc;background:#1a2028}
+  #tension i{display:block;height:100%;width:0;background:var(--ink)}
+  #tension.hot i{background:#c2452b}
+  #fps{position:fixed;left:16px;top:14px;font-size:12px;color:rgba(60,45,35,.55);pointer-events:none}
+  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#5b5149;background:#c9c2ba}
+  @media (max-width:720px){
+    #panel{top:auto;bottom:0;left:0;right:0;width:auto;max-height:46%;border-radius:20px 20px 0 0}
+    #styles{grid-template-columns:repeat(6,minmax(0,1fr))}
+    #views{bottom:auto;top:12px}#views button{padding:7px 10px}#hint{display:none}#fps{display:none}
+  }
 </style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three.module.js","three/addons/controls/OrbitControls.js":"./vendor/OrbitControls.js"}}
@@ -44,17 +70,28 @@
 <div id="loading">正在加载模型…</div>
 <div id="fps"></div>
 <div id="panel">
-  <h1>布料模拟</h1>
-  <div class="row"><label>丝袜</label><div class="seg" id="colors"></div></div>
-  <div class="row"><label>纱线粗细</label><input id="denier" type="range" min="8" max="60" step="1" value="20"><output id="denierV"></output></div>
-  <div class="row"><label>松 ↔ 紧</label><input id="stiff" type="range" min="0" max="1" step="0.01" value="0.5"></div>
+  <header><h1>丝袜</h1><button id="fold" type="button" aria-expanded="true">收起</button></header>
+  <h2>款式<em id="styleName"></em></h2>
+  <div id="styles"></div>
+  <h2>颜色<em id="colorName"></em></h2>
+  <div class="seg" id="colors"></div>
+  <h2>长度</h2>
+  <div class="tabs" id="lengths"></div>
+  <div class="row" style="margin-top:14px"><label for="denier">厚度</label><input id="denier" type="range" min="5" max="120" step="1" value="20"><output id="denierV"></output></div>
+  <div class="row"><label for="gloss">光泽</label><small>哑</small><input id="gloss" type="range" min="0" max="1" step="0.01" value="0.45"><small>亮</small></div>
+  <div class="row"><label for="tight">松紧</label><small>松</small><input id="tight" type="range" min="0" max="1" step="0.01" value="0.6"><small>紧</small></div>
+  <hr>
   <div class="row"><label>短裙</label><div class="seg" id="skirts"></div></div>
-  <div class="row"><label>风力</label><input id="wind" type="range" min="0" max="8" step="0.1" value="1.2"></div>
-  <div class="row checks"><label><input id="sound" type="checkbox" checked>声音</label><label><input id="wire" type="checkbox">线框</label></div>
-  <div class="btns"><button id="twist">扭一下</button><button id="repair" class="ghost" hidden>补好</button><button id="reset" class="ghost">重置</button></div>
+  <div class="row"><label>鞋子</label><div class="seg" id="shoes"></div></div>
+  <div class="row"><label>肤色</label><div class="seg" id="skins"></div></div>
+  <div class="row"><label>背景</label><div class="seg" id="bgs"></div></div>
+  <div class="row"><label for="wind">风力</label><input id="wind" type="range" min="0" max="8" step="0.1" value="1"></div>
+  <div class="row checks"><label><input id="sound" type="checkbox" checked>撕裂声</label><label><input id="wire" type="checkbox">解算网格</label></div>
+  <div class="btns"><button id="twist" class="main" type="button">扭一下</button><button id="repair" type="button" hidden>补好</button><button id="reset" type="button">重置</button></div>
 </div>
 <div id="tension"><i></i></div>
-<div id="hint">按住丝袜或裙摆拖拽，拉过头会破 · 拖空白处旋转 · 滚轮缩放</div>
+<div id="hint">按住丝袜或裙摆可以拉扯，拉过头会破。<br>滚轮推近能看清针脚。</div>
+<nav id="views" aria-label="视角"><button type="button" data-v="full">全身</button><button type="button" data-v="side">侧面</button><button type="button" data-v="back">背面</button><button type="button" data-v="knee">膝部</button><button type="button" data-v="foot">足部</button><button type="button" data-v="macro">微距</button></nav>
 <script type="module" src="./main.js"></script>
 </body>
 </html>
