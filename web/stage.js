@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 export const BACKDROPS = [
-  { name: '暖杏', hi: 0xf6e9db, lo: 0xc3ac98, sky: 0xfff5f0, ground: 0xc59f89, amb: 0.68, sh: 0.08 },   // 中心亮色, 边缘暗色, 天光, 地面反光, 环境光强, 影子浓度
+  { name: '暖杏', hi: 0xf6e9db, lo: 0xc3ac98, sky: 0xfff5f0, ground: 0xc59f89, amb: 0.68, sh: 0.20 },   // 中心亮色, 边缘暗色, 天光, 地面反光, 环境光强, 影子浓度
   { name: '暖灰', hi: 0xd8d2ca, lo: 0x8f8780, sky: 0xf4f1ec, ground: 0x9c8a7c, amb: 0.60, sh: 0.34 },
   { name: '米白', hi: 0xf3efe9, lo: 0xc4bcb2, sky: 0xfffcf6, ground: 0xc9b5a2, amb: 0.82, sh: 0.26 },
   { name: '灰蓝', hi: 0x8f9aa6, lo: 0x39424d, sky: 0xe3ebf5, ground: 0x5d5652, amb: 0.55, sh: 0.42 },
@@ -48,6 +48,7 @@ export function createStage() {
   const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 48), new THREE.ShadowMaterial({ opacity: 0.3, color: 0x2a211b }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; floor.renderOrder = -5; scene.add(floor);
 
+  const contact = createContact(renderer, scene);
   // 半透明的丝袜必须在线性空间里和皮肤混合，所以先画到浮点缓冲，再统一做色调映射
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
   const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: rt.texture }, uT: { value: 0 } },
@@ -75,10 +76,45 @@ export function createStage() {
       U.uSky.value.setHex(b.sky); U.uGround.value.setHex(b.ground); U.uAmb.value = b.amb;
       hemi.intensity = b.amb * 1.3; hemi.groundColor.setHex(b.ground); floor.material.opacity = b.sh;
     },
+    contact,
     lowerQuality() { if (ratio > 1) { ratio = Math.max(1, ratio * 0.75); resize(); } },
     render(t) {
+      contact.render();
       renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null);
       post.material.uniforms.uT.value = (t * 60 | 0) % 97; renderer.render(postScene, postCam);
+    },
+  };
+}
+
+// 接触阴影：从地板下往上看，记录脚底离地多高；贴地处的窄影和周围的宽影分开模糊，抬脚时自然变淡变散
+function createContact(renderer, scene) {
+  const SIZE = .62, PX = 512, opt = { type: THREE.HalfFloatType, depthBuffer: true }, a = new THREE.WebGLRenderTarget(PX, PX, opt), b = new THREE.WebGLRenderTarget(PX, PX, { ...opt, depthBuffer: false });
+  const cam = new THREE.OrthographicCamera(-SIZE / 2, SIZE / 2, SIZE / 2, -SIZE / 2, 0, .4), under = new THREE.Scene(), group = new THREE.Group(); under.add(group);
+  cam.up.set(0, 0, 1);
+  const vert = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+  const blur = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null }, d: { value: new THREE.Vector2() } }, vertexShader: vert,
+    fragmentShader: `uniform sampler2D t; uniform vec2 d; varying vec2 vUv;
+      void main(){ vec2 s = vec2(0.), w = vec2(0.); for (int i = -12; i <= 12; i++) { float x = float(i) / 12.; vec2 g = exp(-x * x * vec2(3.2)); s.x += texture2D(t, vUv + d * x * .0085).r * g.x; s.y += texture2D(t, vUv + d * x * .062).g * g.y; w += g; }
+        gl_FragColor = vec4(s / w, 0., 1.); }` });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blur), qs = new THREE.Scene(), qc = new THREE.Camera(); quad.frustumCulled = false; qs.add(quad);
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: a.texture }, m: { value: new THREE.Matrix4() } },
+    vertexShader: 'varying vec4 c; uniform mat4 m; void main(){ vec4 w = modelMatrix * vec4(position, 1.); c = m * w; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `uniform sampler2D t; varying vec4 c; void main(){ vec2 u = c.xy * .5 + .5, e = smoothstep(vec2(0.), vec2(.08), u) * smoothstep(vec2(1.), vec2(.92), u), k = texture2D(t, u).rg;
+      gl_FragColor = vec4(.040, .021, .014, (1. - (1. - .66 * k.r) * (1. - .50 * k.g)) * e.x * e.y); }` });
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), mat); plane.rotation.x = -Math.PI / 2; plane.renderOrder = -4; scene.add(plane);
+  const casters = [], clear = new THREE.Color(0x000000), keep = new THREE.Color();
+  return {
+    add(source, material) { const m = new THREE.Mesh(source.geometry, material); m.frustumCulled = false; group.add(m); casters.push([m, source]); },
+    centre: new THREE.Vector3(), rotation: 0,
+    render() {
+      for (const [m, s] of casters) m.visible = s.visible && (!s.parent || s.parent.visible);
+      const c = this.centre; group.rotation.y = this.rotation; plane.position.set(c.x, .0003, c.z);
+      cam.position.set(c.x, -.02, c.z); cam.lookAt(c.x, 1, c.z); cam.updateMatrixWorld(); mat.uniforms.m.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      const alpha = renderer.getClearAlpha(), shadow = renderer.shadowMap.autoUpdate; renderer.getClearColor(keep); renderer.setClearColor(clear, 1); renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(a); renderer.clear(); renderer.render(under, cam);
+      blur.uniforms.t.value = a.texture; blur.uniforms.d.value.set(1, 0); renderer.setRenderTarget(b); renderer.render(qs, qc);
+      blur.uniforms.t.value = b.texture; blur.uniforms.d.value.set(0, 1); renderer.setRenderTarget(a); renderer.render(qs, qc);
+      renderer.setClearColor(keep, alpha); renderer.shadowMap.autoUpdate = shadow;
     },
   };
 }

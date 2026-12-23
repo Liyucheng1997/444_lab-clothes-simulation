@@ -1,4 +1,4 @@
-"""Extract only the Rose Lab foot, rig and knitted shell. Run after upstream edit.py."""
+"""Extract only the Rose Lab foot, rig and knitted shell into foot_scan.bin. Run after upstream edit.py, then run build_foot.py."""
 import json
 import sys
 from pathlib import Path
@@ -8,7 +8,7 @@ from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
 src = Path(sys.argv[1]) / 'editable'
-out = Path(__file__).resolve().parents[1] / 'web' / 'data'
+out = Path(__file__).resolve().parent
 scene = (src / 'scene.bin').read_bytes()
 game = (src / 'game.html').read_text('utf8')
 data, _ = json.JSONDecoder().raw_decode(game[game.index('{"names": ["Foot"'):])
@@ -93,7 +93,7 @@ arrays = dict(points=(np.vstack((skin, cloth)), 'f'), pivots=(world(pivots), 'f'
               uv=(uv, 'f'), course=(hose[:, 0, 11], 'f'), faces=(indices, 'H'),
               rim=(ring, 'H'), joints=(joints, 'B'), weights=(np.rint(weights*255), 'B'),
               nail=(read(foot['nail'], 1)[ids], 'B'), light=(light, 'B'))
-with (out / 'foot.bin').open('wb') as stream:
+with (out / 'foot_scan.bin').open('wb') as stream:
     np.array([len(ids), len(indices), len(ring), len(hose)], '<u4').tofile(stream)
     for arr, fmt in arrays.values():
         np.asarray(arr, '<'+fmt).tofile(stream)

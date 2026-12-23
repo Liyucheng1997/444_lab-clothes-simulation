@@ -40,10 +40,11 @@ const SK = (() => {
 })();
 
 const wind = { strength: 0, t: 0 }, gust = new Float32Array(SK.n);
-function stepSkirt(dt, grab, ang, cone) {
+function stepSkirt(dt, grab, ang, cone, shove) {                            // shove：骨盆移动时裙子因惯性落后的速度增量
   const { n, x, p, v, nrm, rest, pinned, grabbed, C, c0, c1, cL, cS, mem, hem, calm } = SK;
   const SUB = 10, h = dt / SUB, ca = Math.cos(ang), sa = Math.sin(ang), SM = 0.007, W = wind.strength;
   wind.t += dt;
+  if (shove) for (let i = 0; i < n; i++) if (!pinned[i]) for (let k = 0; k < 3; k++) v[i * 3 + k] -= shove[k];
   // 阵风：风的前沿沿风向依次扫过各个褶子，所以裙摆是一波一波地动，而不是整体平移
   if (W > 0) for (let i = 0, t = wind.t; i < n; i++) {
     const along = 0.954 * x[i * 3] - 0.301 * x[i * 3 + 2];

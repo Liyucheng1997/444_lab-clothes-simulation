@@ -1,6 +1,7 @@
 // 丝袜：规则网格上的 XPBD 解算 + 由真实针织参数推出来的材质；同一套几何上的皮肤材质也在这里（两者要共用覆盖率）
 import * as THREE from 'three';
 import { makeKnit, COURSE, D_SCALE } from './knit.js';
+import { POSE_GLSL } from './rig.js';
 
 export const WALES = 400;                                   // 一圈的针数，真实裤袜机就是 400 针左右
 const smooth = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
@@ -137,27 +138,28 @@ export function legGeometry(meta, pos, nrm, ao, leg) {
 const VERT = `
 #include <common>
 #include <shadowmap_pars_vertex>
+${POSE_GLSL}
 #ifdef NAIL
-attribute vec3 aRose; attribute float aNail; varying float vNail; varying vec3 vRose;
+attribute vec4 aMask; attribute vec2 aFold;
 #endif
+varying vec4 vMask; varying vec2 vFold; varying float vH;
 attribute vec3 aTu, aTv; attribute float aAo;
 uniform highp sampler2D uDisp; uniform float uWear, uLeg, uTopS, uCuff, uLen, uShell; uniform vec2 uSim;
 varying vec3 vN, vU, vW, vViewPosition, vObj; varying vec2 vUvS; varying float vLu, vLv, vAo, vLift, vRu;
 vec4 bw(float t){ float a = 1. - t; return vec4(a*a*a, 3.*t*t*t - 6.*t*t + 4., 3.*a*a*a - 6.*a*a + 4., t*t*t) / 6.; }
 vec4 bd(float t){ float a = 1. - t; return vec4(-a*a, 3.*t*t - 4.*t, -3.*a*a + 4.*a, t*t) * .5; }
 void main(){
+  poseInit(); vMask = vec4(aAo, 0., 0., 0.); vFold = vec2(0.);
   #ifdef FOOT
-    vec3 n = normal;
-    vec3 P = position + normal * (mix(.0011, .0005, smoothstep(.23, .279, position.y)) * uShell);
-    vUvS = uv; vLv = 1.; vAo = aAo; vLift = 0.; vObj = position;
+    vec3 n = normal, P = position + normal * .0005 * uShell;
+    vUvS = uv; vLv = 1.; vAo = aAo; vLift = 0.; vObj = restPoint(position);
     #ifdef NAIL
-      vNail = aNail; vRose = aRose;
-      vLu = .235; vRu = vLu; vU = vec3(0.); vW = vec3(0.);
+      vMask = aMask; vFold = aFold; vLu = mix(.201, .235, smoothstep(.673, .72, uv.y)); vRu = vLu; vU = vW = vec3(0.);
     #else
-      vLu = clamp(length(aTu), .095, .44); vRu = vLu;
-      vU = normalize(normalMatrix * aTu); vW = normalize(normalMatrix * (-aTv));
+      vLu = clamp(length(aTu), .095, .44); vRu = vLu; vLv = clamp(length(aTv), .75, 1.4);
+      vU = normalize(normalMatrix * poseDir(aTu)); vW = normalize(normalMatrix * poseDir(-aTv));
     #endif
-    vN = normalize(normalMatrix * n);
+    vN = normalize(normalMatrix * poseDir(n));
   #else
   // 三次 B 样条取位移及其导数
   float fc = uv.x * uSim.x, fr = uv.y / uLen * (uSim.y - 1.);
@@ -176,23 +178,34 @@ void main(){
   n = normalize(n - normalize(aTv) * dsq);
   vec3 P = position + normal * (sq + uShell * (.0005 + .0007 * on * smoothstep(uCuff + .003, uCuff - .001, uv.y - uTopS))) + D * uShell;
   vUvS = uv; vLu = length(tu); vRu = length(aTu); vLv = length(tv) / max(length(aTv), 1e-4); vAo = aAo; vLift = length(D); vObj = position;
-  vN = normalize(normalMatrix * n); vU = normalize((modelViewMatrix * vec4(tu, 0.)).xyz); vW = normalize((modelViewMatrix * vec4(-tv, 0.)).xyz);
+  vN = normalize(normalMatrix * poseDir(n)); vU = normalize(normalMatrix * poseDir(tu)); vW = normalize(normalMatrix * poseDir(-tv));
   #endif
-  vec4 mv = modelViewMatrix * vec4(P, 1.); vViewPosition = -mv.xyz; gl_Position = projectionMatrix * mv;
+  P = posePoint(P);
   #if defined(FOOT) && !defined(NAIL)
-    // Keep fine intersections of the skinned mesh and the knitted envelope inside the shell.
-    gl_Position.z -= .00042 * (1. - smoothstep(.243, .28, position.y));
+    P.y += .0004 * aPhi;                                             // 袜底隔着一层布
+  #endif
+  vH = P.y; vec4 mv = modelViewMatrix * vec4(P, 1.); vViewPosition = -mv.xyz; gl_Position = projectionMatrix * mv;
+  #if defined(FOOT) && !defined(NAIL)
+    { vec4 q = projectionMatrix * vec4(mv.xy, mv.z + mix(.0012, .0035, smoothstep(.90, .95, uv.y)) * smoothstep(.6735, .678, uv.y), 1.); gl_Position.z = q.z / q.w * gl_Position.w; }       // 袜面与皮肤的细小穿插归到袜面外侧
   #endif
   vec3 transformedNormal = vN; vec4 worldPosition = modelMatrix * vec4(P, 1.);
   #include <shadowmap_vertex>
 }`;
+// 投影与接触阴影用：同一套变形，只写深度 / 只写离地高度
+const DEPTH_VERT = `#include <common>
+${POSE_GLSL}
+varying float vH;
+void main(){ poseInit(); vec3 P = posePoint(position); vH = P.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(P, 1.); }`;
+const DEPTH_FRAG = `#include <packing>
+void main(){ gl_FragColor = packDepthToRGBA(gl_FragCoord.z); }`;
+export const UNDER_FRAG = `varying float vH; void main(){ float h = max(vH, 0.); gl_FragColor = vec4(exp(-h * 130.), exp(-h * 26.), 0., 1.); }`;
 
 const COMMON = `
 #include <common>
 #include <packing>
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
-varying vec3 vN, vU, vW, vViewPosition, vObj; varying vec2 vUvS; varying float vLu, vLv, vAo, vLift, vRu;
+varying vec3 vN, vU, vW, vViewPosition, vObj; varying vec4 vMask; varying vec2 vUvS, vFold; varying float vLu, vLv, vAo, vLift, vRu, vH;
 uniform sampler2D uLut, uPat, uMask; uniform vec3 uSky, uGround, uColor;
 uniform float uYarn, uTopS, uCuff, uLen, uLeg, uPatAmt, uRib, uSeam, uShoe, uToeS, uWear, uAmb; uniform vec2 uPatRep, uNet;
 float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -208,7 +221,14 @@ float cellMM(){ float ru = max(vRu, .001), circ = .34 * pow(ru / .34, .55) * max
 float meanCov(float yarn){ return texture2D(uLut, vec2(yarn / cellMM() / ${D_SCALE}, .5)).r; }
 float patAt(vec2 k){ return uPatAmt > 0. ? texture2D(uPat, vec2(k.x * uPatRep.x, k.y / uPatRep.y)).r : 0.; }
 float cuffAt(float s){ return step(.02, uTopS) * smoothstep(uCuff + .0006, uCuff - .0006, s - uTopS); }
-vec3 ambient(vec3 N){ vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); return mix(uGround, uSky, .5 + .5 * dot(N, up)) * uAmb; }
+// 天光 + 地面反光；越贴近地面、越朝下的地方，地面被自己挡得越暗
+vec3 ambient(vec3 N){ vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); float d = dot(N, up), near = exp(-max(vH, 0.) * 38.);
+  return (mix(uGround, uSky, .5 + .5 * d) * (1. - near * (.52 - .48 * clamp(d + .15, -1., 1.)))) * uAmb; }
+// 影棚柔光箱在光滑表面里的倒影：b 是边缘的模糊程度
+float panel(vec3 R, vec3 c, vec3 sx, vec2 half_, float b){ vec3 z = normalize(c), x = normalize(sx - z * dot(sx, z)), y = cross(z, x); float d = dot(R, z); if (d <= .01) return 0.; vec2 p = abs(vec2(dot(R, x), dot(R, y)) / d); vec2 e = smoothstep(half_ + b, half_ - b, p); return e.x * e.y; }
+vec3 studio(vec3 R, float b){ R = inverseTransformDirection(R, viewMatrix);
+  return vec3(1., .97, .93) * 3.4 * panel(R, vec3(-2.3, 2.3, 1.95), vec3(1., 0., 1.2), vec2(.30, .46), b) + vec3(.92, .96, 1.) * 2.2 * panel(R, vec3(2.6, 1.3, -1.3), vec3(1., 0., 2.), vec2(.16, .8), b)
+    + vec3(1., .94, .88) * .8 * panel(R, vec3(2.1, 1.2, 2.4), vec3(1., 0., -1.), vec2(.4, .4), b) + mix(uGround, uSky, smoothstep(-.3, .7, R.y)) * .22; }
 // 大面积柔光箱的软阴影：旋转的螺旋采样
 float softShadow(){
   #if NUM_DIR_LIGHT_SHADOWS > 0
@@ -226,25 +246,48 @@ vec2 netDist(vec2 k, out vec4 dir){
   dir = vec4(-g.y, -g.x, g.y, -g.x) / l; return abs(vec2(a - round(a), b - round(b))) / l; }
 `;
 
+// 皮肤：腿和脚共用同一套，只是脚多了甲面、关节褶和血色分布（aMask / aFold，接口处都为零，所以接得上）
 const SKIN = COMMON + `
-uniform vec3 uSkin;
-#ifdef NAIL
-uniform vec3 uPolish; uniform float uPaint; varying float vNail; varying vec3 vRose;
-#endif
+uniform vec3 uSkin, uPolish; uniform float uPaint;
+// 皮沟：三维细胞噪声里两个最近点的距离差，近看是一格一格的菱形皮纹
+float furrow(vec3 p){ vec3 i = floor(p), f = fract(p); float a = 9., b = 9.;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) { vec3 g = vec3(x, y, z), c = i + g; vec3 o = vec3(h31(c), h31(c + 17.3), h31(c + 41.7)); vec3 d = g + o - f; float l = dot(d, d); if (l < a) { b = a; a = l; } else if (l < b) b = l; }
+  return smoothstep(.0, .34, sqrt(b) - sqrt(a)); }
+vec3 bump(vec3 N, float h){                                   // h 以米计
+  vec3 p = -vViewPosition, dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1);
+  return normalize(abs(det) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2)); }
 void main(){
   if (uShoe > .5 && vUvS.y > uToeS) discard;
-  vec3 V = normalize(vViewPosition), N = normalize(vN);
-  // 毛孔与极浅的皮纹
-  float px = length(fwidth(vObj)); vec3 q = vObj * 2600.; float fd = smoothstep(.0009, .0001, px);
-  vec3 g = vec3(n31(q + vec3(.7,0,0)) - n31(q - vec3(.7,0,0)), n31(q + vec3(0,.7,0)) - n31(q - vec3(0,.7,0)), n31(q + vec3(0,0,.7)) - n31(q - vec3(0,0,.7)));
-  N = normalize(N - (viewMatrix * vec4(g, 0.)).xyz * .13 * fd);
-  float s = vUvS.y, u = vUvS.x, front = smoothstep(.25, .42, abs(u - .5) < .5 ? .5 - abs(u - .5) : 0.);
-  float knee = exp(-pow((vObj.y - .528) / .034, 2.)) * front, low = smoothstep(.2, .02, vObj.y);
-  float blotch = n31(vObj * 38.) * .55 + n31(vObj * 95.) * .3 + n31(vObj * 260.) * .15 - .5;
-  vec3 alb = uSkin * (1. + .10 * blotch);
-  alb *= mix(vec3(1.), vec3(1.03, .88, .86), clamp(.5 * knee + .5 * low + .55 * blotch + .1, 0., 1.));
-  float vein = smoothstep(.055, .0, abs(n31(vObj * vec3(26., 9., 26.) + 4.) - .5)) * (1. - front) * smoothstep(.05, .3, vObj.y);
-  alb *= mix(vec3(1.), vec3(.93, .97, .985), vein * .5);
+  vec3 V = normalize(vViewPosition), N0 = normalize(vN), N = N0;
+  float nail = smoothstep(.40, .60, vMask.y), blush = vMask.z, px = length(fwidth(vObj)), skinOn = 1. - nail;
+  // 毛孔、皮沟、关节褶
+  float fd = smoothstep(.00042, .00009, px) * skinOn, h = 0.;
+  if (fd > 0.) { float dry = .6 + .8 * n31(vObj * 60. + 3.); h += fd * dry * (.000034 * furrow(vObj * vec3(1250., 900., 1250.) + 1.2 * n31(vObj * 400.)) + .000014 * n31(vObj * 4200.)); }
+  float fold = 0.;
+  if (vFold.y > .01 && nail < .5) { float q = vFold.x * 3300. + 4.2 * (n31(vObj * 230.) - .5) + 1.4 * (n31(vObj * 1100.) - .5), w = fwidth(q), r = .5 + .5 * cos(q); fold = pow(r, 5.) * vFold.y * (.45 + .8 * n31(vObj * 330.)) * smoothstep(2.6, .7, w); }
+  h -= .000040 * fold + .000050 * smoothstep(.0012, .0003, px) * skinOn * (n31(vObj * 620.) - .5);
+  N = bump(N, h);
+  float s = vUvS.y, u = vUvS.x, front = smoothstep(.25, .42, .5 - abs(u - .5));
+  float knee = exp(-pow((vObj.y - .528) / .034, 2.)) * front;
+  // 肤色：真皮血色与表皮黑色素各自有深浅，不是一块匀色
+  float blotch = n31(vObj * 38.) * .55 + n31(vObj * 95.) * .3 + n31(vObj * 260.) * .15 - .5, melan = n31(vObj * 17. + 9.) * .6 + n31(vObj * 620.) * .4 - .5;
+  float speck = smoothstep(.0011, .0003, px) * ((n31(vObj * 1500.) - .5) * .5 + (n31(vObj * 480. + 5.) - .5) * .7), patchy = smoothstep(.35, .75, n31(vObj * 55. + 21.) * .6 + n31(vObj * 130. + 2.) * .4);
+  float red = clamp(.20 + .45 * knee + .95 * blotch + .55 * speck + .22 * patchy, 0., 1.1) + .95 * blush * (1. + .8 * blotch);
+  vec3 blood = mix(vec3(1., .775, .775), vec3(.97, .72, .69), smoothstep(.35, .05, uSkin.g));
+  red *= mix(.55, 1., smoothstep(.08, .4, uSkin.g));
+  vec3 alb = uSkin * (1. + .05 * blotch) * pow(blood, vec3(red)) * mix(vec3(1.), vec3(.965, .945, .925), clamp(melan, 0., 1.));
+  float vein = smoothstep(.05, .0, abs(n31(vObj * vec3(26., 9., 26.) + 4.) - .5)) * (1. - front) * smoothstep(.24, .34, vObj.y) * .5;
+  vein = max(vein, vMask.w); alb *= mix(vec3(1.), vec3(.84, .925, .955), vein * .34);
+  alb *= 1. - .07 * fold * vec3(.6, 1., 1.05);
+  // 甲面：甲床透出血色，甲根有甲半月，游离缘发白
+  float a = vFold.x, b = vFold.y, polish = nail * uPaint;
+  if (nail > .001) {
+    vec3 bed = uSkin * vec3(1.03, .69, .67); float lun = smoothstep(.19, .12, a + .10 * b * b) * .30, tip = smoothstep(.86, .93, a - .10 * b * b);
+    bed = mix(bed, uSkin * vec3(1.03, .97, .95) + .03, max(lun, tip * .72)); bed *= 1. - .10 * smoothstep(.6, 1., abs(b));
+    alb = mix(alb, mix(bed, uPolish, uPaint), nail);
+    N = normalize(mix(N, N0, nail));
+  }
+  float groove = vMask.y * (1. - vMask.y) * 4.; alb *= 1. - .30 * groove * vec3(.7, 1., 1.);                       // 甲沟
   // 被丝袜盖住的地方：光要先穿过纱线才到皮肤
   float cov = 0.;
   if (uWear > .5) {
@@ -256,42 +299,24 @@ void main(){
   }
   cov *= smoothstep(.05, .0, vLift);
   vec3 through = mix(vec3(1.), mix(uColor, vec3(1.), .12), cov * .8);
-  float sh = softShadow(), ao = clamp(vAo, .001, 1.) * skirtShade(); vec3 aoC = pow(vec3(ao), vec3(.75, 1., 1.08));   // 皮下散射让阴影边缘偏红
-  vec3 dif = ambient(N) * aoC, spec = vec3(0.);
+  float sh = softShadow(), ao = clamp(vAo, .02, 1.) * skirtShade(); vec3 aoC = pow(vec3(ao), mix(vec3(.50, 1.06, 1.16), vec3(1.), nail * .5));   // 皮下散射让缝隙和阴影边缘偏红
+  vec3 Nr = normalize(mix(N, N0, .8)), dif = ambient(Nr) * aoC, spec = vec3(0.);
+  float rough = mix(.19, .12, blush) * (1. + 1.1 * (n31(vObj * 140.) - .5)), nv = max(dot(N, V), .05), fres = pow(1. - nv, 5.);
+  float r1 = mix(rough, .012, nail), r2 = mix(.055, .004, nail), mixR = mix(.22, .5, nail);
   for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
-    vec3 L = directionalLights[i].direction, H = normalize(L + V); float nl = dot(N, L);
-    vec3 wrap = vec3(.38, .2, .13), d = clamp((nl + wrap) / (1. + wrap), 0., 1.); d *= d * .35 + .65;
-    vec3 shc = i == 0 ? pow(vec3(sh + 1e-4), vec3(.72, 1., 1.1)) : vec3(mix(.35, 1., ao));
+    vec3 L = directionalLights[i].direction, H = normalize(L + V); float nl = dot(N, L); vec3 nls = vec3(dot(Nr, L), mix(dot(Nr, L), nl, .6), nl);   // 红光散得远，用平滑的法线；蓝光看得见皮纹
+    vec3 wrap = mix(vec3(.34, .19, .12), vec3(.15), nail), d = clamp((nls + wrap) / (1. + wrap), 0., 1.); d *= d * .35 + .65;
+    vec3 shc = i == 0 ? pow(vec3(sh + 1e-4), vec3(.74, 1., 1.10)) : vec3(mix(.35, 1., ao));
     dif += directionalLights[i].color * d * shc * RECIPROCAL_PI;
-    float nh = max(dot(N, H), 0.), nv = max(dot(N, V), .05), F = .028 + .97 * pow(1. - clamp(dot(V, H), 0., 1.), 5.);
-    float a1 = .19, a2 = .045, D1 = a1 / (PI * pow(nh * nh * (a1 - 1.) + 1., 2.)), D2 = a2 / (PI * pow(nh * nh * (a2 - 1.) + 1., 2.));
-    spec += directionalLights[i].color * F * (.75 * D1 + .25 * D2) * clamp(nl, 0., 1.) / (4. * mix(nv, 1., .4)) * (i == 0 ? sh : ao);
+    dif += directionalLights[i].color * vec3(.10, .018, .010) * blush * clamp(-nl * .8 + .2, 0., 1.) * RECIPROCAL_PI * ao;        // 趾尖薄，逆光时透红
+    float nh = max(dot(N, H), 0.), F = .028 + .97 * pow(1. - clamp(dot(V, H), 0., 1.), 5.);
+    float D1 = r1 / (PI * pow(nh * nh * (r1 - 1.) + 1., 2.)), D2 = r2 / (PI * pow(nh * nh * (r2 - 1.) + 1., 2.));
+    spec += directionalLights[i].color * F * mix(D1, D2, mixR) * clamp(nl, 0., 1.) / (4. * mix(nv, 1., .4)) * (i == 0 ? sh : ao) * mix(mix(.85, 1.4, smoothstep(.05, .4, uSkin.g)), .12, nail) * (1. + .7 * speck) * (1. - .5 * fold);
   }
-  vec3 col = alb * dif * through + spec * (1. - .85 * cov) * (1. - .3 * blotch);
-  col += uSky * uAmb * .05 * pow(1. - clamp(dot(N, V), 0., 1.), 4.) * ao * (1. - cov);
+  vec3 R = reflect(-V, N), refl = studio(R, mix(.85, .07, nail)) * mix(ao * ao, 1., .25 * nail);
+  spec += refl * (mix(.024, mix(.13, .085, uPaint), nail) + mix(.10, .55, nail) * fres) * mix(.35 + .65 * sh, 1., .4);
+  vec3 col = alb * dif * through + spec * (1. - .85 * cov);
   gl_FragColor = vec4(col, 1.);
-  if (uShoe < .5) col *= mix(vec3(1.,.945,1.065), vec3(1.), smoothstep(.3,.52,vObj.y));
-  gl_FragColor.rgb = col;
-  #ifdef NAIL
-    // Restore Rose Lab's display-space light bake and two glossy nail highlights.
-    vec3 nn = inverseTransformDirection(N, viewMatrix);
-    vec3 eye = inverseTransformDirection(V, viewMatrix);
-    vec3 key = normalize(vec3(-2.45,3.,1.62) - vObj / .106);
-    float facing = clamp(.52 + .48 * dot(nn, key), 0., 1.);
-    float shine = max(0., dot(nn, normalize(eye + key)));
-    vec3 rose = mix(vRose, vec3(.82,.555,.472)*max(.24,vRose.r), .045);
-    rose += .021 + .029 * pow(shine,14.) + .032 * pow(1.-clamp(dot(nn,eye),0.,1.),3.);
-    rose += .019*(n31(vObj*3400.)-.5) + .012*(n31(vObj*760.)-.5) + .009*(h21(gl_FragCoord.xy)-.5);
-    vec3 nail = mix(vec3(.69,.443,.405),vec3(.985,.82,.775),facing);
-    nail = mix(nail, pow(uPolish,vec3(.4545)) * (.68+.48*facing), uPaint);
-    nail += .24*pow(shine,53.)+.13*pow(max(0.,dot(nn,normalize(eye+vec3(.6,.64,.5)))),80.);
-    rose = mix(rose, nail, vNail);
-    // Invert the studio post pass before the stocking blends in linear space.
-    vec3 rgb = pow(clamp((rose+.055)/1.055,.0,.999),vec3(2.4));
-    rgb = mix(rgb, .22-.78*log(max(vec3(.0001),(1.-rgb)/.78)), step(.22,rgb));
-    rgb *= mix(uSkin / vec3(.896,.624,.485),vec3(1.),vNail);
-    gl_FragColor.rgb = mix(rgb * through, col, smoothstep(.195,.270,vObj.y));
-  #endif
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -345,6 +370,9 @@ void main(){
   }
   // —— 织物不是绝对均匀的：每条纵行、每圈横列、每一小片都略有疏密
   float cloud = n21(vec2(u * 14., s * 34.)) * .6 + n21(vec2(u * 38., s * 90.)) * .4 - .5, streak = (fine(vec2(u * 260., s * 22.)) + fine(vec2(u * 90., s * 9.))) * .5 - .5, ring = fine(vec2(u * 5., s * 1150.)) - .5, grain = fine(vec2(u * 260., s * 1000.)) - .5;
+  #ifdef FOOT
+    grain *= .3; streak *= .55; ring *= .4;                    // 脚上针距变化大，颗粒会被放大成绒毛
+  #endif
   float uneven = .17 * cloud + .20 * streak + .09 * ring + .25 * grain;
   uneven *= mix(.35, 1., smoothstep(.1, .6, nv));
   cov = clamp(cov * (1. + uneven * mix(1., .4, near)), 0., 1.);
@@ -402,18 +430,20 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-export function makeMaterials(meta, dispTex, maskTex, maskSize) {
+export function makeMaterials(meta, dispTex, maskTex, maskSize, rig) {
   const { tex, lutTex } = makeKnit(), L = meta.leg, ds = L.length / (L.rows - 1), v = (value) => ({ value });
   const U = {                                                                   // 两条腿、皮肤与丝袜共用
     uDisp: v(dispTex), uSim: v(new THREE.Vector2(L.simCols, L.simRows)), uLen: v(L.length), uKnit: v(tex), uLut: v(lutTex), uPat: v(null), uMask: v(maskTex), uTexel: v(maskSize),
     uSky: v(new THREE.Color()), uGround: v(new THREE.Color()), uAmb: v(1), uColor: v(new THREE.Color()), uSkin: v(new THREE.Color()),
     uYarn: v(0.05), uDen: v(20), uTopS: v(0), uCuff: v(0.03), uPatAmt: v(0), uPatRep: v(new THREE.Vector2(10, 0.04)), uRib: v(0), uSeam: v(0), uNet: v(new THREE.Vector2()),
     uPaint: v(0), uPolish: v(new THREE.Color()), uShoe: v(1), uToeS: v(meta.toeRow * ds), uWear: v(1), uGloss: v(0.5), uLoose: v(0.5) };
-  const make = (frag, leg, shell, extra) => {
-    const m = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, lights: true, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...extra });
-    Object.assign(m.uniforms, U, { uLeg: v(leg), uShell: v(shell), receiveShadow: v(true) }); return m;
+  const make = (frag, leg, shell, extra, vert = VERT) => {
+    const m = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, lights: true, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...extra });
+    Object.assign(m.uniforms, U, extra.defines?.FOOT ? rig.legs[leg].footUniforms : rig.legs[leg].legUniforms, { uLeg: v(leg), uShell: v(shell), receiveShadow: v(true) }); return m;
   };
+  const under = (leg, defines) => make(UNDER_FRAG, leg, 0, { defines, side: THREE.DoubleSide }, DEPTH_VERT), depth = (leg, defines) => make(DEPTH_FRAG, leg, 0, { defines, side: THREE.DoubleSide }, DEPTH_VERT);
   return { U,
+    footDepth: (leg) => depth(leg, { FOOT: 1 }), legDepth: (leg) => depth(leg, {}), footUnder: (leg) => under(leg, { FOOT: 1 }), legUnder: (leg) => under(leg, {}),
     foot: (leg) => make(SKIN, leg, 0, { defines: { FOOT: 1, NAIL: 1 } }),
     sock: (leg) => make(FABRIC, leg, 1, { defines: { FOOT: 1 }, transparent: true, depthWrite: false }),
     skin: (leg) => make(SKIN, leg, 0, {}), fabric: (leg) => make(FABRIC, leg, 1, { transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: false }) };

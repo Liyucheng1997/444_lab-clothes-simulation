@@ -60,7 +60,8 @@
   #wear{margin:12px 0}
   #moves{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
   #moves button{background:#80604412;border:1px solid var(--line);border-radius:10px;padding:9px 0;font-size:12px}
-  #moves button:last-child{grid-row:1;grid-column:1/-1}
+  #moves button:nth-child(2){grid-row:1;grid-column:1/3}
+  #moves button:first-child{grid-row:1;grid-column:3}
   #moves .on,#challenge.on{background:var(--on);color:white}
   #tip,#result{color:var(--sub);font-size:12px;line-height:1.55;margin:9px 0}
   #result{color:var(--on);font-weight:600}
