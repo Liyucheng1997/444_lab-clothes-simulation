@@ -28,6 +28,7 @@ export function createFoot(data, k, mats, rig, leg) {
     ['aJoint', data.joint, 4], ['aWeight', data.weight, 4, true], ['aMask', data.mask, 4, true], ['aFold', data.fold, 2]]);
   const hose = geometry(data.hindex, mirror, [['position', data.hpos, 3], ['normal', data.hnrm, 3], ['uv', data.huv, 2], ['aAo', hao, 1], ['aPhi', data.hphi, 1],
     ['aJoint', data.hjoint, 4], ['aWeight', data.hweight, 4, true], ['aTu', data.htu, 3], ['aTv', data.htv, 3]]);
+  for (const g of [skin, hose]) g.setAttribute('aHide', new THREE.BufferAttribute(new Uint8Array(g.attributes.position.count), 1, true));
   const mesh = new THREE.Mesh(skin, mats.foot(k)), fabric = new THREE.Mesh(hose, mats.sock(k));
   mesh.customDepthMaterial = mats.footDepth(k); mesh.castShadow = mesh.receiveShadow = fabric.receiveShadow = true;
   mesh.frustumCulled = fabric.frustumCulled = false; fabric.renderOrder = 2;

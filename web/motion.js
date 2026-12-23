@@ -140,7 +140,7 @@ function spring(s, i, goal, dt, w, z) {
 const CH = ['x', 'z', 'lift', 'yaw', 'pitch', 'roll', 'fan'], BODY = ['x', 'y', 'z', 'tilt'];
 
 export function createMotion(feet, body, rig, fly) {
-  let mode = START, which = 1, elapsed = 0, life = 0, drag = null, game = null, enabled = true, sock = false;
+  let mode = START, which = 1, elapsed = 0, life = 0, drag = null, game = null, enabled = true, sock = false, shoe = null;
   const manual = [neutralFoot(), neutralFoot()], taps = [0, 0], touches = [null, null];
   const state = () => ({ x: new Float64Array(12), v: new Float64Array(12) }), sp = [state(), state()], sb = state();
   const pose = [neutralFoot(), neutralFoot()], hips = neutralBody();
@@ -201,7 +201,7 @@ export function createMotion(feet, body, rig, fly) {
     taps[k] = .42;
   }
   addEventListener('keydown', e => {
-    if (!enabled || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!enabled || e.target.type === 'text' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.code === 'KeyA' || e.code === 'KeyD') tap(e.code === 'KeyA' ? 0 : 1);
     if (e.code === 'Escape') reset();
   });
@@ -213,7 +213,7 @@ export function createMotion(feet, body, rig, fly) {
     const k = hit.object.userData.leg;
     if (game) tap(k);
     else {
-      const toe = feet[k].toeAt(hit.face.a);
+      const toe = shoe?.closed ? -1 : feet[k].toeAt(hit.face.a);
       drag = { k, toe, moved: false, x: ev.clientX, y: ev.clientY, pitch: manual[k].pitch, yaw: manual[k].yaw, curl: manual[k].curl[toe] };
     }
     return true;
@@ -291,5 +291,5 @@ export function createMotion(feet, body, rig, fly) {
   reset(); choose(START); step(1 / 60);
   return { down, move, release, step, reset, choose, pose, hips,
     seek(t) { elapsed = t; life = t; const [f, b] = goalPose(); f.forEach((g, k) => { CH.forEach((c, i) => { sp[k].x[i] = g[c]; sp[k].v[i] = 0; }); g.curl.forEach((v, i) => { sp[k].x[7 + i] = v; sp[k].v[7 + i] = 0; }); }); BODY.forEach((c, i) => { sb.x[i] = b[c]; sb.v[i] = 0; }); step(1e-4); },
-    setWear(value) { enabled = value !== 2; sock = value === 1; if (!enabled) reset(); else { if (!mode) choose(START); step(1e-4); } } };
+    setWear(active, socks, kind) { enabled = active; sock = socks; shoe = kind ?? null; if (!enabled) reset(); else { if (!mode) choose(START); step(1e-4); } } };
 }

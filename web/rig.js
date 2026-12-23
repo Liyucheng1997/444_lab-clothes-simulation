@@ -16,7 +16,7 @@ uniform vec4 uQT, uQS, uQF, uQR; uniform vec3 uK, uK1, uA, uA1, uPR; uniform flo
 vec3 qrot(vec4 q, vec3 v){ vec3 t = 2. * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
 vec4 qmix(vec4 a, vec4 b, float t){ return normalize(mix(a, dot(a, b) < 0. ? -b : b, t)); }
 #ifdef FOOT
-attribute float aPhi; attribute vec4 aJoint, aWeight; uniform vec4 uToeQ[16], uToeD[16];
+attribute float aPhi; attribute vec4 aJoint, aWeight; uniform vec4 uToeQ[18], uToeD[18];
 vec4 gToe, gLeg; vec3 gT;
 void poseInit(){                                             // 脚趾用对偶四元数，弯曲处不塌；踝在小腿和脚之间逐点插值
   vec4 d = vec4(0.); gToe = vec4(0.);
@@ -47,31 +47,37 @@ export function createRig(data) {
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(restQ).setY(0).normalize();
     const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, 0, 0, n > 1 ? 0 : 1)), v = (value) => ({ value });
     const U = { uQT: v(v4(1)[0]), uQS: v(v4(1)[0]), uQR: v(new THREE.Vector4(...L.quat)), uPR: v(restP), uK: v(knee), uK1: v(knee.clone()) };
-    const F = { uQF: v(v4(1)[0]), uQS: v(v4(1)[0]), uA: v(ankle), uA1: v(A.clone()), uQR: U.uQR, uPR: U.uPR, uToeQ: v(v4(16)), uToeD: v(v4(16)), uFloorY: v(0) };
+    const F = { uQF: v(v4(1)[0]), uQS: v(v4(1)[0]), uA: v(ankle), uA1: v(A.clone()), uQR: U.uQR, uPR: U.uPR, uToeQ: v(v4(18)), uToeD: v(v4(18)), uFloorY: v(0) };
     F.uToeQ.value.forEach((q) => q.set(0, 0, 0, 1));
     return { k, s, hip, knee, A, ankle, restQ, restP, fwd, l1: knee.distanceTo(hip), l2: A.distanceTo(knee), pivots: data.pivots.map(m), legUniforms: U, footUniforms: F,
       hip1: hip.clone(), knee1: knee.clone(), ankle1: A.clone(), qT: Q(), qS: Q(), qF: Q(), inv: { t: Q(), s: Q() }, sole: null, ground: 1, reach: [0, 0, 0, 0, 0] };
   });
   const floor = data.floor, standY = legs.map((l) => l.ankle.y - floor);
   const body = { x: 0, y: 0, z: 0 };                          // 骨盆相对原姿势的位移
-  let bare = false;
+  let shoe = null;                                            // 穿着的平底鞋；16 号骨是鞋头，17 号是拖鞋后半
   // 赤脚时骨盆降到腿几乎伸直的高度；两腿取较低的一侧
   const baseY = Math.min(...legs.map((l, k) => standY[k] + Math.sqrt(((l.l1 + l.l2) * .9965) ** 2 - (STAND[k].x - l.hip.x) ** 2 - (STAND[k].z - .0 - l.hip.z) ** 2) - l.hip.y));
 
   // —— 脚趾：每根趾 跖趾、近节、远节 三个关节依次相乘，存成对偶四元数
   const q0 = Q(), q1 = Q(), rq = Q(), t0 = V(), t1 = V(), tmp = V(), tmp2 = V();
+  const hinge = V(), Ds_ = (d, a) => d.set(.5 * (t0.x * a.w + t0.y * a.z - t0.z * a.y), .5 * (t0.y * a.w + t0.z * a.x - t0.x * a.z), .5 * (t0.z * a.w + t0.x * a.y - t0.y * a.x), -.5 * (t0.x * a.x + t0.y * a.y + t0.z * a.z));
   function toes(l, p, ext) {
     const Qs = l.footUniforms.uToeQ.value, Ds = l.footUniforms.uToeD.value;
+    if (shoe) {                                                // 鞋头整片弯折；拖鞋后半比脚跟落后一点
+      ext *= shoe.flex; hinge.set(shoe.mtp[0] * l.s, shoe.mtp[1], shoe.mtp[2]);
+      for (const [i, a] of [[16, -ext], [17, -(shoe.lag ?? 0) * Math.max(0, p.pitch)]]) { rq.setFromAxisAngle(X, a); t0.copy(hinge).applyQuaternion(rq).negate().add(hinge); Qs[i].set(rq.x, rq.y, rq.z, rq.w); Ds_(Ds[i], Qs[i]); }
+      p = { ...p, fan: shoe.closed ? 0 : p.fan * .4, curl: p.curl.map((c) => (shoe.closed ? 0 : c < 0 ? c * .8 : c * .25)) };
+    }
     for (let t = 0; t < 5; t++) {
       const c = p.curl[t], up = Math.min(c, 0), dn = Math.max(c, 0);
-      const bend = [-ext + l.reach[t] + up * .85 + dn * .42, up * .10 + dn * (t ? .80 : .62) + ext * .10, dn * .45 + ext * .05];
+      const bend = [-ext + l.reach[t] + up * .85 + dn * .42, up * .10 + dn * (t ? .80 : .62) + ext * .10, dn * .45 + ext * .05]; if (shoe?.flat) { bend[0] += .10; bend[1] -= t ? .34 : .10; bend[2] -= t ? .16 : 0; }                    // 宽鞋头里脚趾放平
       q0.identity(); t0.set(0, 0, 0);
       for (let j = 0; j < 3; j++) {
         const i = 1 + t * 3 + j, pv = l.pivots[i];
         rq.setFromAxisAngle(X, bend[j]); if (!j) rq.premultiply(q1.setFromAxisAngle(Y, l.s * (t - 1.6) * .085 * p.fan));
         t1.copy(pv).applyQuaternion(rq).negate().add(pv).applyQuaternion(q0); t0.add(t1); q0.multiply(rq);
         const w = q0.w < 0 ? -1 : 1; Qs[i].set(q0.x * w, q0.y * w, q0.z * w, q0.w * w);
-        const a = Qs[i]; Ds[i].set(.5 * (t0.x * a.w + t0.y * a.z - t0.z * a.y), .5 * (t0.y * a.w + t0.z * a.x - t0.x * a.z), .5 * (t0.z * a.w + t0.x * a.y - t0.y * a.x), -.5 * (t0.x * a.x + t0.y * a.y + t0.z * a.z));
+        Ds_(Ds[i], Qs[i]);
       }
     }
   }
@@ -94,6 +100,13 @@ export function createRig(data) {
     legs.forEach((l) => { l.ball = ball; l.toePads = toePads; l.sole = all; l.data = data; });
   }
 
+  function wearShoe(s) {
+    shoe = s; if (!s) return;
+    const y = s.data.pos, n = s.data.phi.length; let low = 9; for (let i = 0; i < n; i++) low = Math.min(low, y[i * 3 + 1]);
+    const ids = []; for (let i = 0; i < n; i++) if (y[i * 3 + 1] < low + .009) ids.push(i);
+    s.ids = ids.filter((_, i) => i % Math.ceil(ids.length / 420) === 0);
+  }
+
   const M0 = new THREE.Matrix4(), M1 = new THREE.Matrix4(), ax = V(), ay = V(), az = V();
   function frame(m, dir, fwd) { ay.copy(dir).normalize(); ax.crossVectors(ay, fwd).normalize(); az.crossVectors(ax, ay); return m.makeBasis(ax, ay, az); }
   function aim(out, d0, f0, d1, f1) { frame(M0, d0, f0); frame(M1, d1, f1); return out.setFromRotationMatrix(M1.multiply(M0.transpose())); }
@@ -111,8 +124,9 @@ export function createRig(data) {
       tmp2.copy(tmp).applyQuaternion(q0.setFromAxisAngle(Y, yaw));
       l.ankle1.set(st.x + l.s * p.x, standY[k], st.z + p.z).add(tmp2).sub(tmp.applyQuaternion(l.qF));
       l.footUniforms.uQF.value.copy(l.qF); l.footUniforms.uQS.value.copy(l.qF);
-      const lowest = (ids) => { let low = 1; for (const i of ids) low = Math.min(low, footPoint(l, l.data, i, tmp).y); return low; };
-      if (l.sole) {                                            // 先让跖球 / 足跟着地，再逐根调整脚趾，使趾腹也落在地面上
+      const lowest = (ids) => { let low = 1; for (const i of ids) low = Math.min(low, footPoint(l, shoe?.data ?? l.data, i, tmp).y); return low; };
+      if (shoe) { l.reach.fill(0); toes(l, p, ext); l.ankle1.y += p.lift - lowest(shoe.ids); }
+      else if (l.sole) {                                       // 先让跖球 / 足跟着地，再逐根调整脚趾，使趾腹也落在地面上
         const relax = { ...p, curl: NONE }; l.reach.fill(0); toes(l, relax, ext);
         const base = lowest(l.ball), w = l.ground * smooth(p.pitch, -.06, .0), len = [.036, .033, .030, .027, .023];
         for (let pass = 0; pass < 3; pass++) { for (let t = 0; t < 5; t++) l.reach[t] = clamp(l.reach[t] + (lowest(l.toePads[t]) - base) / len[t] * w, -.5, .5); toes(l, relax, ext); }
@@ -161,5 +175,5 @@ export function createRig(data) {
     out[0] = x + (vx + q.w * tx + q.y * tz - q.z * ty + l.hip.x - x) * w; out[1] = y + (vy + q.w * ty + q.z * tx - q.x * tz + l.hip.y - y) * w; out[2] = z + (vz + q.w * tz + q.x * ty - q.y * tx + l.hip.z - z) * w;
   }
   const l0x = () => legs[0].hip1.x, l1x = () => legs[1].hip1.x;
-  return { legs, body, floor, join: data.join, STAND, solve, rest, footPoint, bindSole, poseLeg, unposeLeg, thigh, get bare() { return bare; }, set bare(v) { bare = v; } };
+  return { legs, body, floor, join: data.join, STAND, solve, rest, footPoint, bindSole, poseLeg, unposeLeg, thigh, wearShoe };
 }

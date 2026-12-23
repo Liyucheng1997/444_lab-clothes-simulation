@@ -142,15 +142,19 @@ ${POSE_GLSL}
 #ifdef NAIL
 attribute vec4 aMask; attribute vec2 aFold;
 #endif
-varying vec4 vMask; varying vec2 vFold; varying float vH;
+varying vec4 vMask; varying vec2 vFold; varying float vH, vHide;
+#ifdef FOOT
+attribute float aHide;
+#endif
 attribute vec3 aTu, aTv; attribute float aAo;
 uniform highp sampler2D uDisp; uniform float uWear, uLeg, uTopS, uCuff, uLen, uShell; uniform vec2 uSim;
 varying vec3 vN, vU, vW, vViewPosition, vObj; varying vec2 vUvS; varying float vLu, vLv, vAo, vLift, vRu;
 vec4 bw(float t){ float a = 1. - t; return vec4(a*a*a, 3.*t*t*t - 6.*t*t + 4., 3.*a*a*a - 6.*a*a + 4., t*t*t) / 6.; }
 vec4 bd(float t){ float a = 1. - t; return vec4(-a*a, 3.*t*t - 4.*t, -3.*a*a + 4.*a, t*t) * .5; }
 void main(){
-  poseInit(); vMask = vec4(aAo, 0., 0., 0.); vFold = vec2(0.);
+  poseInit(); vMask = vec4(aAo, 0., 0., 0.); vFold = vec2(0.); vHide = 0.;
   #ifdef FOOT
+    vHide = aHide;
     vec3 n = normal, P = position + normal * .0005 * uShell;
     vUvS = uv; vLv = 1.; vAo = aAo; vLift = 0.; vObj = restPoint(position);
     #ifdef NAIL
@@ -205,9 +209,9 @@ const COMMON = `
 #include <packing>
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
-varying vec3 vN, vU, vW, vViewPosition, vObj; varying vec4 vMask; varying vec2 vUvS, vFold; varying float vLu, vLv, vAo, vLift, vRu, vH;
+varying vec3 vN, vU, vW, vViewPosition, vObj; varying vec4 vMask; varying vec2 vUvS, vFold; varying float vLu, vLv, vAo, vLift, vRu, vH, vHide;
 uniform sampler2D uLut, uPat, uMask; uniform vec3 uSky, uGround, uColor;
-uniform float uYarn, uTopS, uCuff, uLen, uLeg, uPatAmt, uRib, uSeam, uShoe, uToeS, uWear, uAmb; uniform vec2 uPatRep, uNet;
+uniform float uYarn, uTopS, uCuff, uLen, uLeg, uPatAmt, uRib, uSeam, uShoe, uToeS, uWear, uAmb; uniform vec2 uPatRep, uNet; uniform vec3 uPatOne;
 float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(h21(i), h21(i + vec2(1,0)), f.x), mix(h21(i + vec2(0,1)), h21(i + 1.), f.x), f.y); }
 float h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -219,7 +223,8 @@ float fine(vec2 p){ vec2 w = fwidth(p); return mix(n21(p), .5, smoothstep(.35, .
 // 线圈的等效大小（以毫米计）：腿粗的地方每针被撑宽。同样的针数，脚踝最密，大腿最透
 float cellMM(){ float ru = max(vRu, .001), circ = .34 * pow(ru / .34, .55) * max(vLu, .001) / ru; return sqrt(circ / ${WALES}. * .000580 * max(vLv, .01) / ${COURSE}) * 1000.; }
 float meanCov(float yarn){ return texture2D(uLut, vec2(yarn / cellMM() / ${D_SCALE}, .5)).r; }
-float patAt(vec2 k){ return uPatAmt > 0. ? texture2D(uPat, vec2(k.x * uPatRep.x, k.y / uPatRep.y)).r : 0.; }
+// uPatOne = (只印一次的起点, 终点, 是否文字)。文字在一条腿上要左右翻回来
+float patAt(vec2 k){ if (uPatOne.z > .5 && uLeg < .5) k.x = 1.4 - k.x; if (uPatOne.y > 0.) { if (k.y < uPatOne.x || k.y > uPatOne.y) return 0.; k.y -= uPatOne.x; } return uPatAmt > 0. ? texture2D(uPat, vec2(k.x * uPatRep.x, k.y / uPatRep.y)).r : 0.; }
 float cuffAt(float s){ return step(.02, uTopS) * smoothstep(uCuff + .0006, uCuff - .0006, s - uTopS); }
 // 天光 + 地面反光；越贴近地面、越朝下的地方，地面被自己挡得越暗
 vec3 ambient(vec3 N){ vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); float d = dot(N, up), near = exp(-max(vH, 0.) * 38.);
@@ -257,7 +262,7 @@ vec3 bump(vec3 N, float h){                                   // h 以米计
   vec3 p = -vViewPosition, dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1);
   return normalize(abs(det) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2)); }
 void main(){
-  if (uShoe > .5 && vUvS.y > uToeS) discard;
+  if (vHide > .5 || (uShoe > .5 && vUvS.y > uToeS)) discard;
   vec3 V = normalize(vViewPosition), N0 = normalize(vN), N = N0;
   float nail = smoothstep(.40, .60, vMask.y), blush = vMask.z, px = length(fwidth(vObj)), skinOn = 1. - nail;
   // 毛孔、皮沟、关节褶
@@ -333,7 +338,7 @@ float crease(vec2 k){
   return m * uLoose * .6 * (w * .5 + .5) * (w * .5 + .5) * smoothstep(.25, .75, n21(vec2(k.x * 13. + 3., k.y * 70.))); }
 void main(){
   float s = vUvS.y, u = vUvS.x;
-  if (s < uTopS || (uShoe > .5 && s > uToeS)) discard;
+  if (vHide > .5 || s < uTopS || (uShoe > .5 && s > uToeS)) discard;
   vec2 muv = vec2((clamp(u, .001, .999) + uLeg) * .5, s / uLen); vec3 dmg = texture2D(uMask, muv).rgb; float intact = dmg.r;
   if (intact < .02) discard;
   vec3 V = normalize(vViewPosition), N = normalize(vN); if (dot(N, V) < 0.) N = -N;
@@ -435,7 +440,7 @@ export function makeMaterials(meta, dispTex, maskTex, maskSize, rig) {
   const U = {                                                                   // 两条腿、皮肤与丝袜共用
     uDisp: v(dispTex), uSim: v(new THREE.Vector2(L.simCols, L.simRows)), uLen: v(L.length), uKnit: v(tex), uLut: v(lutTex), uPat: v(null), uMask: v(maskTex), uTexel: v(maskSize),
     uSky: v(new THREE.Color()), uGround: v(new THREE.Color()), uAmb: v(1), uColor: v(new THREE.Color()), uSkin: v(new THREE.Color()),
-    uYarn: v(0.05), uDen: v(20), uTopS: v(0), uCuff: v(0.03), uPatAmt: v(0), uPatRep: v(new THREE.Vector2(10, 0.04)), uRib: v(0), uSeam: v(0), uNet: v(new THREE.Vector2()),
+    uYarn: v(0.05), uDen: v(20), uTopS: v(0), uCuff: v(0.03), uPatAmt: v(0), uPatRep: v(new THREE.Vector2(10, 0.04)), uPatOne: v(new THREE.Vector3()), uRib: v(0), uSeam: v(0), uNet: v(new THREE.Vector2()),
     uPaint: v(0), uPolish: v(new THREE.Color()), uShoe: v(1), uToeS: v(meta.toeRow * ds), uWear: v(1), uGloss: v(0.5), uLoose: v(0.5) };
   const make = (frag, leg, shell, extra, vert = VERT) => {
     const m = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, lights: true, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...extra });

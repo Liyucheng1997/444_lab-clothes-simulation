@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createStage, BACKDROPS } from './stage.js';
 import { LegCloth, legGeometry, makeMaterials, UNDER_FRAG, yarnRadius } from './stocking.js';
-import { STYLES, makePattern } from './knit.js';
+import { STYLES, TEXT, WORDS, makePattern } from './knit.js';
 import { createSkirt, SKIRTS } from './skirt.js';
 import { createFoot, readFoot } from './foot.js';
 import { createRig } from './rig.js';
 import { createMotion } from './motion.js';
 import { createTears } from './tear.js';
+import { createShoes, SHOES } from './shoes.js';
 
 const $ = (id) => document.getElementById(id);
 const [meta, rigData] = await Promise.all(['meta', 'rig'].map(async (n) => (await fetch('data/' + n + '.json')).json()));
@@ -21,7 +22,7 @@ const SD = meta.sdf, [NX, NY, NZ] = SD.dims, [OX, OY, OZ] = SD.origin, CELL = SD
 const sdfData = new Float32Array(NX * NY * NZ);
 { const s = new Int16Array(sdfB), k = SD.range / 32767; for (let i = 0; i < s.length; i++) sdfData[i] = s[i] * k; }
 const JOIN = rigData.join, rig = createRig(rigData), GROUP = [0, 0, 0];
-let wear = 0;
+let wear = 0, shoe = 'none', heels = false;                                       // wear：0 光脚 1 丝袜；高跟鞋沿用原来的固定站姿
 // 静止姿势里的距离场（丝袜解算用）
 function sdf(x, y, z) {
   let fx = (x - OX) / CELL, fy = (y - OY) / CELL, fz = (z - OZ) / CELL;
@@ -90,7 +91,7 @@ function posePicks() {                                                          
   legs.forEach((l, k) => { const { x, rest, n } = l, out = pickPos[k]; for (let i = 0; i < n; i++) rig.poseLeg(k, pv.fromArray(x, i * 3), rest[i * 3 + 1]).toArray(out, i * 3); picks[k].geometry.attributes.position.needsUpdate = true; });
 }
 
-const SHOES = [['黑漆皮', 0x0b0b0d, 0.16, 1], ['裸色', 0xc79a80, 0.3, 0.7], ['酒红', 0x4d0a16, 0.2, 1], ['白', 0xe9e5df, 0.3, 0.6]];
+const HEELS = [['黑漆皮', 0x0b0b0d, 0.16, 1], ['裸色', 0xc79a80, 0.3, 0.7], ['酒红', 0x4d0a16, 0.2, 1], ['白', 0xe9e5df, 0.3, 0.6]];
 const shoeMat = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, clearcoatRoughness: 0.08, envMapIntensity: 1 });
 const soleMat = new THREE.MeshPhysicalMaterial({ color: 0x15110f, roughness: 0.42, side: THREE.DoubleSide });
 const shoes = new THREE.Group(); bodyGroup.add(shoes);
@@ -199,7 +200,7 @@ const VIEWS = {
 };
 const sa = new THREE.Spherical(), sb = new THREE.Spherical();
 function fly(name, instant) {
-  const [p, t] = name === 'foot' && wear === 2 ? [[.444, .514, .892], [0, .068, .087]] : VIEWS[name], p1 = new THREE.Vector3(...p), t1 = new THREE.Vector3(...t);
+  const [p, t] = name === 'foot' && heels ? [[.444, .514, .892], [0, .068, .087]] : VIEWS[name], p1 = new THREE.Vector3(...p), t1 = new THREE.Vector3(...t);
   if (innerWidth <= 720) {                                                       // 手机上面板占了下半屏：退远一点，让同样的内容落进剩下的画面
     const k = (innerHeight - 60) / Math.max(160, $('panel').getBoundingClientRect().top - 60) * Math.tan(12 * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360);
     p1.sub(t1).multiplyScalar(Math.max(1, k)).add(t1);
@@ -237,13 +238,18 @@ function swatches(box, list, hex, pick, on = 0) {
     box.appendChild(d); if (i === on) pick(item, i);
   });
 }
-const patCache = {}, pattern = (n) => (patCache[n] ??= makePattern(n));
+const patCache = {}, words = { ...WORDS }, pattern = (n) => (patCache[n] ??= makePattern(n, words[n]));
+let worded = null;
+$('word').oninput = (e) => {                                                     // 改印在袜子上的字
+  words[worded] = e.target.value.trim() || WORDS[worded]; const old = patCache[worded]; delete patCache[worded]; U.uPat.value = pattern(worded); old?.dispose(); drawCards();
+};
 function setDenier(D) { state.d = D; U.uDen.value = D; U.uYarn.value = yarnRadius(D); $('denier').value = D; $('denierV').textContent = D + ' D'; }
 function setGloss(g) { U.uGloss.value = g; $('gloss').value = g; }
 function setStyle(st) {
   setDenier(st.d); setGloss(st.gloss);
-  U.uPatAmt.value = st.pat ? st.amt : 0; U.uPat.value = pattern(st.pat ?? 'none'); if (st.rep) U.uPatRep.value.set(...st.rep);
+  U.uPatAmt.value = st.pat ? st.amt : 0; U.uPat.value = pattern(st.pat ?? 'none'); if (st.rep) U.uPatRep.value.set(st.rep[0], st.rep[1]); U.uPatOne.value.set(st.rep?.[2] ?? 0, st.rep?.[2] ? st.rep[2] + st.rep[1] : 0, +TEXT.has(st.pat));
   U.uRib.value = st.rib ?? 0; U.uSeam.value = st.seam ?? 0; U.uNet.value.set(...(st.net ?? [0, 0]));
+  worded = st.pat in WORDS ? st.pat : null; $('wordRow').hidden = !worded; if (worded) { $('word').value = words[worded] === WORDS[worded] ? '' : words[worded]; $('word').placeholder = WORDS[worded]; }
   $('styleName').textContent = st.name;
   document.querySelectorAll('.card').forEach((q) => { const on = q.dataset.id === st.id; q.classList.toggle('on', on); q.setAttribute('aria-pressed', String(on)); });
 }
@@ -258,10 +264,11 @@ function drawCards() {                                                          
       for (let k = -8; k < 16; k++) { g.moveTo(k * 15, 0); g.lineTo(k * 15 + H * 0.62, H); g.moveTo(k * 15, 0); g.lineTo(k * 15 - H * 0.62, H); } g.stroke();
     } else { g.globalAlpha = Math.min(0.94, 1 - Math.pow(1 - 0.018, st.d * 1.35)); g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
     if (st.pat) {
-      const o = document.createElement('canvas'); o.width = o.height = 512; const h = o.getContext('2d', { willReadFrequently: true }); h.drawImage(pattern(st.pat).image, 0, 0);
+      const o = document.createElement('canvas'), im = pattern(st.pat).image, [cut, cx] = st.thumb ?? [im.width, .5]; o.width = o.height = 512; const h = o.getContext('2d', { willReadFrequently: true }); if (TEXT.has(st.pat)) { h.translate(0, 512); h.scale(1, -1); }
+      h.drawImage(im, im.width * cx - cut / 2, st.thumb ? 560 : 0, cut, cut, 0, 0, 512, 512); h.setTransform(1, 0, 0, 1, 0, 0);
       const px = h.getImageData(0, 0, 512, 512); for (let q = 0; q < px.data.length; q += 4) px.data[q + 3] = px.data[q]; h.putImageData(px, 0, 0);
       h.globalCompositeOperation = 'source-in'; h.fillStyle = col; h.fillRect(0, 0, 512, 512);
-      const z = { stripes: 26, floral: 92 }[st.pat] ?? 56; g.globalAlpha = st.amt; for (let x = 0; x < W; x += z) for (let y = 0; y < H; y += z) g.drawImage(o, x, y, z, z); g.globalAlpha = 1;
+      const z = { stripes: 26, floral: 92, letters: 150, script: 84, sidetext: 96, leopard: 84 }[st.pat] ?? 56; g.globalAlpha = st.amt; for (let x = 0; x < W; x += z) for (let y = 0; y < H; y += z * (st.ar ?? 1)) g.drawImage(o, x, y, z, z * (st.ar ?? 1)); g.globalAlpha = 1;
     }
     if (st.seam) g.fillRect(W / 2 - 1.5, 0, 3, H);
     if (st.rib) { g.fillStyle = 'rgba(255,255,255,.13)'; for (let x = 0; x < W; x += 9) g.fillRect(x, 0, 4, H); }
@@ -278,9 +285,14 @@ swatches($('colors'), COLORS, (c) => css(c[1]), ([n, h]) => { U.uColor.value.set
 swatches($('skins'), SKINS, (c) => css(c[1]), ([, h]) => { U.uSkin.value.setHex(h); drawCards(); });
 swatches($('polish'), [['原色', null], ['玫瑰', 0xbb5863], ['红棕', 0x7d1d26], ['奶白', 0xfff0df], ['墨蓝', 0x172135], ['松绿', 0x266962]],
   c => c[1] && css(c[1]), ([, h]) => { U.uPaint.value = h ? 1 : 0; if (h) U.uPolish.value.setHex(h); });
-swatches($('shoes'), SHOES, (c) => (c[1] === null ? null : css(c[1])), ([, h, r, cc]) => {
-  shoeMat.color.setHex(h); shoeMat.roughness = r; shoeMat.clearcoat = cc;
-});
+const flats = await createShoes({ rig, stage, group: bodyGroup, mats, feet });
+const shoePick = {};
+function shoeColors() {                                                          // 每种鞋各自记住选过的颜色
+  $('shoes').replaceChildren(); $('shoeRow').hidden = shoe === 'none'; $('shoeName').textContent = SHOES[shoe]?.name ?? '不穿鞋'; if (shoe === 'none') return;
+  swatches($('shoes'), heels ? HEELS : SHOES[shoe].colors, (c) => css(c[1]), (c, i) => {
+    shoePick[shoe] = i; if (heels) { shoeMat.color.setHex(c[1]); shoeMat.roughness = c[2]; shoeMat.clearcoat = c[3]; } else flats.color(shoe, c);
+  }, shoePick[shoe] ?? 0);
+}
 swatches($('skirts'), SKIRTS, (c) => c[1], (_, i) => setSkirt(i), 1);
 swatches($('bgs'), BACKDROPS.map((b) => [b.name, b.hi]), (c) => css(c[1]), (_, i) => stage.setBackdrop(i, U));
 let lengthChoice = 0;
@@ -306,14 +318,14 @@ $('fold').onclick = () => { const f = $('panel').classList.toggle('folded'); $('
 let twistT = -1;
 $('twist').onclick = () => { twistT = 0; };
 $('repair').onclick = () => { tears.repair(); $('repair').hidden = true; };
-function setWear(mode) {
-  const reframe = (wear === 2) !== (mode === 2) && controls.target.y < .15;
-  release(); wear = mode;
-  const heels = wear === 2;
-  U.uWear.value = +!!wear; U.uShoe.value = +heels; shoes.visible = heels;
-  $('footPanel').hidden = heels; $('stockPanel').hidden = !wear; $('shoeRow').hidden = !heels;
-  Array.from($('wear').children).forEach((b, i) => { b.classList.toggle('on', mode === i); b.setAttribute('aria-pressed', String(mode === i)); });
-  motion.setWear(mode); if (heels) rig.rest(); selectLength(lengthChoice);
+function dress(legwear, kind) {
+  const was = heels, first = !shoePick.ready; release(); wear = legwear; shoe = kind; heels = kind === 'heels';
+  const reframe = was !== heels && controls.target.y < .15;
+  U.uWear.value = wear; U.uShoe.value = +heels; shoes.visible = heels; flats.show(kind); shoeColors();
+  $('footPanel').hidden = heels; $('stockPanel').hidden = !wear;
+  Array.from($('wear').children).forEach((b, i) => { b.classList.toggle('on', wear === i); b.setAttribute('aria-pressed', String(wear === i)); });
+  Array.from($('shoeKinds').children).forEach((b) => { const on = b.dataset.id === shoe; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  motion.setWear(!heels, wear === 1, SHOES[kind]); if (heels) rig.rest(); selectLength(lengthChoice);
   for (const [k, l] of legs.entries()) {
     l.reset();
     const cut = Math.floor(JOIN / meta.leg.subdiv);
@@ -322,13 +334,17 @@ function setWear(mode) {
     picks[k].visible = !!wear && $('wire').checked;
     fabrics[k].geometry.setDrawRange(0, heels ? Infinity : JOIN * meta.leg.cols * 6);
     fabrics[k].visible = !!wear;
-    feet[k].mesh.visible = !heels; feet[k].fabric.visible = wear === 1;
+    feet[k].mesh.visible = !heels; feet[k].fabric.visible = !heels && !!wear;
   }
   if (reframe) fly('foot');
-  $('hint').textContent = wear ? '拖动丝袜或裙摆，滚轮放大查看针脚。' : '拖动脚趾或脚背摆姿，拖空白处旋转视角。';
+  $('hint').textContent = wear ? '拖动丝袜或裙摆，滚轮放大查看针脚。' : heels ? '拖动裙摆，拖空白处旋转视角。' : SHOES[kind]?.closed ? '拖动鞋子摆姿，拖空白处旋转视角。' : '拖动脚趾或脚背摆姿，拖空白处旋转视角。';
+  if (kind !== 'none' && controls.target.y > .3 && !first && was === heels && kind !== dress.last) fly('foot'); dress.last = kind; shoePick.ready = true;
 }
-Array.from($('wear').children).forEach((b, i) => { b.onclick = () => setWear(i); });
-setWear(0);
+Array.from($('wear').children).forEach((b, i) => { b.onclick = () => dress(i, shoe); });
+for (const [id, name] of [['none', '不穿鞋'], ...Object.entries(SHOES).map(([k, v]) => [k, v.name])]) {
+  const b = document.createElement('button'); b.type = 'button'; b.dataset.id = id; b.textContent = name; b.onclick = () => dress(wear, id); $('shoeKinds').appendChild(b);
+}
+dress(0, 'none');
 $('reset').onclick = () => {
   motion.reset();
   release(); for (const l of legs) l.reset();
@@ -346,16 +362,16 @@ function followPelvis(dt) {                                                     
     n.forEach((v, k) => { shove[k] += (v - pelvisV.getComponent(k)) * .8; pelvisV.setComponent(k, v); });
   }
   if (dt > 1e-4 || lastPelvis.x !== lastPelvis.x) lastPelvis.copy(skMesh.position);
-  const c = stage.contact; c.rotation = bodyGroup.rotation.y; c.centre.set(0, 0, 0); if (wear !== 2) for (const l of rig.legs) c.centre.addScaledVector(l.ankle1, .5); c.centre.y = 0; c.centre.z += wear === 2 ? .08 : .05; c.centre.applyAxisAngle(THREE.Object3D.DEFAULT_UP, bodyGroup.rotation.y);
+  const c = stage.contact; c.rotation = bodyGroup.rotation.y; c.centre.set(0, 0, 0); if (!heels) for (const l of rig.legs) c.centre.addScaledVector(l.ankle1, .5); c.centre.y = 0; c.centre.z += heels ? .08 : .05; c.centre.applyAxisAngle(THREE.Object3D.DEFAULT_UP, bodyGroup.rotation.y);
 }
 // 当前姿势下到身体表面的大致距离，只用来挡镜头
 function bodyDist(x, y, z) {
   let d = 9; const b = rig.body;
   if (y > .9 + b.y) return sdf(x - b.x, y - b.y, z - b.z);
   for (const l of rig.legs) {
-    if ((x < (l.hip1.x + l.ankle1.x) / 2 - l.s * .06) === (l.s > 0) && wear === 2) continue;
-    if (wear !== 2 && y < l.ankle1.y + .06) { pv.set(x, y, z).sub(l.ankle1).applyQuaternion(pq.copy(l.qF).conjugate()).add(l.ankle); d = Math.min(d, Math.hypot(Math.max(Math.abs(pv.x) - .026, 0), Math.max(Math.abs(pv.y - rig.floor - .03) - .014, 0), Math.max(Math.abs(pv.z - .046) - .09, 0)) - .018); if (y < .06) continue; }
-    pv.set(x, y, z); rig.unposeLeg(l.k, pv, l.knee.y + (y - l.knee1.y)); if (wear === 2 || pv.y > rig.legs[l.k].A.y + .03) d = Math.min(d, sdf(pv.x, pv.y, pv.z));
+    if ((x < (l.hip1.x + l.ankle1.x) / 2 - l.s * .06) === (l.s > 0) && heels) continue;
+    if (!heels && y < l.ankle1.y + .06) { pv.set(x, y, z).sub(l.ankle1).applyQuaternion(pq.copy(l.qF).conjugate()).add(l.ankle); d = Math.min(d, Math.hypot(Math.max(Math.abs(pv.x) - .026, 0), Math.max(Math.abs(pv.y - rig.floor - .03) - .014, 0), Math.max(Math.abs(pv.z - .046) - .09, 0)) - .018); if (y < .06) continue; }
+    pv.set(x, y, z); rig.unposeLeg(l.k, pv, l.knee.y + (y - l.knee1.y)); if (heels || pv.y > rig.legs[l.k].A.y + .03) d = Math.min(d, sdf(pv.x, pv.y, pv.z));
   }
   return d;
 }
@@ -407,5 +423,5 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-window.__sim = { legs, feet, motion, rig,  SK, U, camera, controls, bodyGroup, tears, tick, fly, setStyle, STYLES, state, stage, grabState: () => grab };
+window.__sim = { dress,  legs, feet, motion, rig,  SK, U, camera, controls, bodyGroup, tears, tick, fly, setStyle, STYLES, state, stage, grabState: () => grab };
 frame();

@@ -38,6 +38,7 @@
   .row label:first-child{flex:0 0 40px;color:var(--sub)}
   .row output{flex:0 0 38px;text-align:right;color:var(--sub);font-variant-numeric:tabular-nums;font-size:12px}
   .row input[type=range]{flex:1;min-width:0;accent-color:var(--on)}
+  #word{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;background:#fff9;padding:7px 10px;font:inherit;color:inherit}
   .row small{color:var(--sub);font-size:11px}
   hr{border:0;border-top:1px solid var(--line);margin:14px 0 4px}
   .checks{gap:18px}.checks label{display:flex;align-items:center;gap:6px;cursor:pointer;flex:none!important;color:var(--sub)}
@@ -59,10 +60,11 @@
   #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#5b5149;background:#c9c2ba}
   #wear{margin:12px 0}
   #moves{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-  #moves button{background:#80604412;border:1px solid var(--line);border-radius:10px;padding:9px 0;font-size:12px}
+  .chips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  #moves button,.chips button{background:#80604412;border:1px solid var(--line);border-radius:10px;padding:9px 0;font-size:12px}
   #moves button:nth-child(2){grid-row:1;grid-column:1/3}
   #moves button:first-child{grid-row:1;grid-column:3}
-  #moves .on,#challenge.on{background:var(--on);color:white}
+  #moves .on,.chips .on,#challenge.on{background:var(--on);color:white}
   #tip,#result{color:var(--sub);font-size:12px;line-height:1.55;margin:9px 0}
   #result{color:var(--on);font-weight:600}
   #challenge{flex:1.5}
@@ -84,7 +86,10 @@
 <div id="fps"></div>
 <div id="panel">
   <header><h1>足部与丝袜</h1><button id="fold" type="button" aria-expanded="true">收起</button></header>
-  <div class="tabs" id="wear"><button>光脚</button><button>丝袜</button><button>高跟鞋</button></div>
+  <div class="tabs" id="wear"><button>光脚</button><button>丝袜</button></div>
+  <h2>鞋子<em id="shoeName"></em></h2>
+  <div class="chips" id="shoeKinds"></div>
+  <div id="shoeRow" class="row"><label>颜色</label><div class="seg" id="shoes"></div></div>
   <section id="footPanel">
     <h2>足部动作<em id="moveName"></em></h2>
     <div id="moves"></div>
@@ -100,6 +105,7 @@
   <section id="stockPanel">
   <h2>款式<em id="styleName"></em></h2>
   <div id="styles"></div>
+  <div id="wordRow" class="row" hidden><label for="word">文字</label><input id="word" type="text" maxlength="18" spellcheck="false" autocomplete="off"></div>
   <h2>颜色<em id="colorName"></em></h2>
   <div class="seg" id="colors"></div>
   <h2>长度</h2>
@@ -110,7 +116,6 @@
   <hr>
   </section>
   <div class="row"><label>短裙</label><div class="seg" id="skirts"></div></div>
-  <div id="shoeRow" class="row"><label>鞋子</label><div class="seg" id="shoes"></div></div>
   <div class="row"><label>肤色</label><div class="seg" id="skins"></div></div>
   <div class="row"><label>背景</label><div class="seg" id="bgs"></div></div>
   <div class="row"><label for="wind">风力</label><input id="wind" type="range" min="0" max="8" step="0.1" value="1"></div>
