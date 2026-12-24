@@ -98,15 +98,6 @@ class Boot(Upper):
         self.S, self.m, self.zc, self.B, self.k, self.start, self.front = S, m, 60, B, k, 2., np.zeros(COL); self.arc = np.linalg.norm(np.diff(B, axis=0, prepend=B[:1]), axis=1).cumsum(); self.N = self.normals()
 
 
-def along(U, period):
-    """沿鞋口边走的位置，编码成一个周期的余弦和正弦：给织带花纹用"""
-    k = np.nonzero(U.k <= U.start + .004)[0]; k = np.r_[k[k >= COL / 2], k[k < COL / 2]]; e = U.S[-1][k]; s = np.r_[0, np.linalg.norm(np.diff(e, axis=0), axis=1).cumsum()]; t = np.linspace(0, s[-1], 3000); E = np.stack([np.interp(t, s, e[:, i]) for i in range(3)], 1); T = cKDTree(E); per = s[-1] / round(s[-1] / period)
-    def make(fn):
-        g = lambda D: fn(2 * np.pi * t[T.query(D["P"].reshape(-1, 3))[1]] / per).reshape(D["z"].shape)
-        g.raw = True; return g
-    return make(np.cos), make(np.sin)
-
-
 def shape(*pts, n=240):
     """侧视图 (z, y) 里的一片：返回画线函数，内部为正"""
     c = smooth_curve(pts, n, closed=True); T = cKDTree(c)

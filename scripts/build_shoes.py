@@ -8,12 +8,12 @@
 import gzip, json, os
 import numpy as np
 from scipy.interpolate import CubicSpline, PchipInterpolator
-from scipy.ndimage import gaussian_filter1d, map_coordinates
-from scipy.spatial import cKDTree
+from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
+from scipy.spatial import ConvexHull, cKDTree
 from leg_shape import OUT, smooth
 from crush import crush_cached
 from mold import Grid, arc_across, plan_distance, smax, smin
-from shoe_form import COL as FC, ROW as FR, Boot, Upper, along, above, ahead, plan, pline, shape, smooth_curve, ss
+from shoe_form import COL as FC, ROW as FR, Boot, Upper, above, ahead, plan, pline, shape, smooth_curve, ss
 
 mm = .001
 info = json.load(open(os.path.join(OUT, "rig.json"))); raw = open(os.path.join(OUT, "foot.bin"), "rb").read()
@@ -289,11 +289,26 @@ def ribbon(shoe, mat, path, half, thick, flap=None, sides=18):
 heelz = lambda U, y: np.interp(y, U.S[:, 0, 1], U.S[:, 0, 2])              # 后跟正中外表面的 z
 ribbon("boot", "tab", [(heelz(U, 88) - .6, 88), (heelz(U, 95) - .9, 95), (heelz(U, 102) - 2.2, 102), (heelz(U, 113) - 8.5, 113), (heelz(U, 126) - 9.5, 126), (heelz(U, 138) - 5.5, 139), (heelz(U, 139) + 2.5, 143.6), (heelz(U, 139) + 6.6, 138), (heelz(U, 139) + 6.4, 126)], 7.5, 1.0)
 
-# —— 雪地拖：低口露跟，鞋口一圈织带刺绣，中缝一条滚边
-shoes["bootMule"] = []; kb = pline((-54, 33), (-38, 32), (-14, 35), (14, 48), (42, 73), (67, 92)); U = Upper(L, n, mid, [(67, 92), (88, 84), (110, 74), (136, 63), (154, 53)], kb, 67, pline((-54, 1), (10, 1), (40, 1.08), (67, 1.06)), dome=46, rise=.62, reach=.62, bulge=2.2, tight=1.3, front=20)
-make("bootMule", "suede", U, [lambda D: 2.0 - np.where(D["z"] > 150, np.minimum(np.abs(D["rd"]), np.abs(D["x"] - U.cx(D["z"]))), np.abs(D["rd"])), lambda D: D["te"], *along(U, 18)], 4.6, mule=True)
-ribbon("bootMule", "tab", [(heelz(U, 14) - .5, 14), (heelz(U, 20) - .9, 20), (heelz(U, 26) - 2.4, 27), (heelz(U, 32) - 6.5, 35), (heelz(U, 32) - 6.8, 43), (heelz(U, 32) - .5, 48.5), (heelz(U, 32) + 6.2, 43), (heelz(U, 32) + 6.8, 34), (heelz(U, 32) + 6.2, 24)], 6.5, .8, flap=1.)
-under_sole("bootMule", "wrap", PB, WRAP, spring=(0, 0), flap=1.); under_sole("bootMule", "eva", PB, EVA, spring=(5, 2), notch=notch, bed=lambda xz, k, y: cup(4, 1.5)(xz, k, y) - 1.5 * mm, flap=1.); hides["bootMule"] = inside(kb, 14, 66)
+# —— 雪地拖：松糕底、鞋口一圈翻毛，后跟全露，靠一条松紧带勒住
+shoes["bootMule"] = []; kb = pline((-54, 6), (-14, 6), (2, 13), (20, 40), (44, 74), (67, 92)); U = Upper(L, n, mid, [(67, 92), (88, 84), (110, 74), (136, 63), (154, 53)], kb, 67, pline((-54, 1), (10, 1), (40, 1.08), (67, 1.06)), dome=46, rise=.62, reach=.62, bulge=2.2, tight=1.3, front=20)
+make("bootMule", "suede", U, [lambda D: 2.0 - (np.abs(D["rd"]) * (1 - (b6 := ss(122, 158, D["z"]))) + np.minimum(np.abs(D["rd"]), np.abs(D["x"] - U.cx(D["z"]))) * b6), lambda D: D["te"]], 4.6, mule=True)
+tall = lambda z: np.interp(z, [-.054, .02, .12, .2], [45, 43, 39, 35]); notch6 = lambda u, z: 2.0 * ss(.18, .34, np.abs((u / 10.5) % 1 - .5))
+under_sole("bootMule", "wrap", PB, WRAP, spring=(0, 0), flap=1.)
+under_sole("bootMule", "eva", PB, lambda z: [(-3, 3), (1.4, 3.4), (2.1, 2), (2.2, -3), (2.6, -16), (3.2, -30), (3.4, -tall(z) + 6), (2.6, -tall(z) + 1), (1.6, -tall(z)), (-3, -tall(z) - .2)], spring=(13, 3), notch=notch6, bed=lambda xz, k, y: cup(4, 1.5)(xz, k, y) - 1.5 * mm, flap=1.); hides["bootMule"] = inside(kb, 14, 66)
+def dense(A, k=5): r, q = np.meshgrid(np.linspace(0, A.shape[0] - 1, A.shape[0] * k), np.linspace(0, A.shape[1] - 1, A.shape[1] * k), indexing="ij"); return np.stack([map_coordinates(A[..., i], [r, q], order=1) for i in range(3)], -1).reshape(-1, 3)
+c = U.coords(); lift6 = seam(U.S + U.N * 4.5); far6 = dense(np.repeat(seam(c["te"][..., None]), 3, -1))[:, 0]; cuff = dense(lift6); cuff = cuff[(far6 < 25) & (cuff[:, 1] > 15)]                              # 翻毛领：贴着鞋口、宽约三指的一条软垫
+rim6 = smooth_curve([(a[0], a[1]) for a in (L - n * 5.)], 1200, closed=True); rim6 = np.column_stack([rim6[:, 0], np.full(1200, 10.5), rim6[:, 1]]); rim6 = rim6[rim6[:, 2] < 34]                                                # 鞋垫后缘露出的一圈羊毛
+G_ = Grid((-62, -4, -66), (72, 118, 112), 2.4); q_ = np.stack([G_.x, G_.y, G_.z], -1).reshape(-1, 3); dist6 = lambda A: cKDTree(A).query(q_)[0].reshape(G_.x.shape); foot_ = G_.cloud(SKIN / M, SKN, blur=1.)
+F = smax(smin(gaussian_filter(dist6(cuff), .8) - 6.5, gaussian_filter(dist6(rim6), .5) - 4., 5.), -(foot_ - .8), 3.); P, T, N = G_.surface(F); fuzz = np.clip((G_.at(foot_, P) - .6) / 10, .08, 1) * np.where(P[:, 2] < 4, .62 * ss(-.75, -.1, N[:, 1]), .35 + .65 * ss(-.95, -.35, N[:, 1])); a_ = np.abs(N); uvf = np.where((a_[:, 0] > a_[:, 1])[:, None], P[:, [2, 1]], P[:, [0, 2]])
+fl6 = np.maximum(strapped(P * M), ss(36, 10, P[:, 2])); part("bootMule", "plush", P * M, T, N, uvf * M, flap=fl6, rigid=True, N=N); part("bootMule", "fur", P * M, T, N, uvf * M, flap=fl6, rigid=True, N=N, st=np.column_stack([fuzz, fuzz * 0]))
+def heel_band(shoe, y0, y1, z1, half, thick, rows=11, cols=120):             # 松紧带：在一层层斜截面上取脚跟的凸包，绷直了绕过去
+    K = np.concatenate([SKIN, HP]) / M; out = []                             # 穿不穿袜子都绷在外面
+    for v in np.linspace(-1, 1, rows):
+        mid_ = lambda z: y0 + (y1 - y0) * ss(-44, z1, z) + v * half; q = K[(np.abs(K[:, 1] - mid_(K[:, 2])) < 2.2) & (K[:, 2] < z1 + 24)]; h = q[ConvexHull(q[:, [0, 2]]).vertices][:, [0, 2]]; c0 = np.array([(h[:, 0].min() + h[:, 0].max()) / 2, 0.]); h = np.array([np.interp(np.linspace(0, len(h), 1200), np.arange(len(h) + 1), np.r_[h[:, i], h[0, i]]) for i in (0, 1)]).T
+        h = np.stack([gaussian_filter1d(h[:, i], 14, mode="wrap") for i in (0, 1)], 1); h = h[h[:, 1] < z1]; o = np.argsort(np.arctan2(h[:, 0] - c0[0], -(h[:, 1] - z1))); h = h[o]; d = np.r_[0, np.linalg.norm(np.diff(h, axis=0), axis=1).cumsum()]; h = np.stack([np.interp(np.linspace(0, d[-1], cols), d, h[:, i]) for i in (0, 1)], 1); out.append(np.column_stack([h[:, 0], mid_(h[:, 1]), h[:, 1]]))
+    S = np.array(out); S = np.stack([gaussian_filter1d(S[..., i], 1.5, axis=0, mode="nearest") for i in range(3)], -1); N = grid_normals(S, closed=False); N *= np.sign((N * (S - [0, 50, 0]) * [1, 0, 1]).sum()); e = (np.clip(1 - np.linspace(-1, 1, rows) ** 8, 0, 1) ** .5)[:, None, None]; A = np.concatenate([S + N * (1.7 + thick * e), (S + N * 1.2)[::-1]]); nn = np.concatenate([N, -N[::-1]])
+    s_ = np.r_[0, np.linalg.norm(np.diff(S[rows // 2], axis=0), axis=1).cumsum()]; v_ = np.linspace(-half, half, rows); part(shoe, "band", A * M, quads(*A.shape[:2], closed=False), nn, np.stack(np.meshgrid(s_ - s_[-1] / 2, np.r_[v_, v_[::-1]]), -1) * M, flap=np.zeros(A.size // 3)); meta.setdefault(shoe, {})["strap"] = [float(s_[-1] * M), float(half * M)]
+heel_band("bootMule", 57, 45, 36, 11.5, 1.5)
 
 # —— 洞洞鞋：用「213_Crocs鞋子」项目的模型（import_clog.mjs 提取），这里只负责合脚：缩放、鞋垫找平、后跟带让开脚跟
 shoes["clog"] = []; raw_ = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "clog_scan.bin"), "rb").read(); cn, cm = np.frombuffer(raw_, "<u4", 2); cp = np.frombuffer(raw_, "<f4", cn * 3, 8).reshape(-1, 3).astype(float); cu = np.frombuffer(raw_, "<f4", cn * 2, 8 + cn * 24).reshape(-1, 2); ci = np.frombuffer(raw_, "<u4", cm, 8 + cn * 32).reshape(-1, 3).astype(int)

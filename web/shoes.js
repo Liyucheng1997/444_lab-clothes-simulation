@@ -11,12 +11,12 @@ export const SHOES = {
   canvas: { name: '帆布鞋', closed: true, flex: .93, colors: [['黑', 0x18181a, 0xf0e8d5, 0xf1e9d6, 0x18181a], ['米白', 0xeee6d5, 0xf3ecdc, 0xf3ecdc, 0x26262a], ['正红', 0x9e1f26, 0xf0e8d5, 0xf1e9d6, 0x18181a], ['藏青', 0x1f2b47, 0xf0e8d5, 0xf1e9d6, 0x18181a], ['橄榄绿', 0x5a5f42, 0xf0e8d5, 0xf1e9d6, 0x18181a]] },
   canvasMule: { name: '帆布半拖', closed: true, flex: .93, lag: .24 },
   boot: { name: '雪地靴', closed: true, flex: .82, colors: [['栗色', 0x8e6040, 0xf0e2c8, 0x634630, 0x9a6d4a], ['黑', 0x222124, 0x57545a, 0x29272a, 0x343236], ['灰', 0x7f7b78, 0xe2ddd6, 0x5d5a58, 0x8d8985], ['沙色', 0xc6a883, 0xf4ead8, 0x9b7f5e, 0xd1b693], ['巧克力', 0x553628, 0xd9c3a8, 0x3d281e, 0x634233]] },
-  bootMule: { name: '雪地拖', closed: true, flex: .85, lag: .24 },
+  bootMule: { name: '雪地拖', closed: true, flex: .72, lag: .12, fur: 13 },
   clog: { name: '洞洞鞋', closed: true, flat: true, flex: .88, lag: .14, colors: [['白', 0xf2f0ea, 0xf2f0ea, 0xf2f0ea, 0x26262a], ['骨色', 0xe2d6c2, 0xe2d6c2, 0xe2d6c2, 0x5a4636], ['樱粉', 0xeab7bd, 0xeab7bd, 0xeab7bd, 0xf6eee9], ['薄荷', 0xa9cdbd, 0xa9cdbd, 0xa9cdbd, 0xf3f1ea], ['黑', 0x1c1c1e, 0x1c1c1e, 0x1c1c1e, 0x8b8b90], ['牛油果', 0xa9b97c, 0xa9b97c, 0xa9b97c, 0x1c1c1e]] },
   slide: { name: '凉拖', flex: .95, lag: .42, colors: [['黑', 0x1a1b1d, 0x1a1b1d, 0x222326], ['白', 0xece9e3, 0xece9e3, 0xf0ede7], ['奶咖', 0xb79a7e, 0xb79a7e, 0xc7ad92], ['雾粉', 0xdba9a6, 0xdba9a6, 0xe6bcb8], ['灰蓝', 0x7e93a8, 0x7e93a8, 0x91a5b8]] },
   fluffy: { name: '毛绒拖鞋', flex: .95, lag: .40, fur: 13, colors: [['奶油', 0xf1e4d2, 0xe9d8c2, 0xd9c3a8], ['樱粉', 0xf0bfc2, 0xf3ccce, 0xe5b0b2], ['浅灰', 0xc9c8cb, 0xd4d3d6, 0xb0afb3], ['巧克力', 0x6b4632, 0x7d5640, 0x5a3b2a], ['黑', 0x2a292c, 0x37363a, 0x222124]] },
 };
-SHOES.canvasMule.colors = SHOES.canvas.colors; SHOES.bootMule.colors = SHOES.boot.colors.map((c, i) => [...c, [0x8c1f26, 0x2f2f33, 0x4b5566, 0x7f9488, 0x40271c][i]]);       // 最后一个：鞋口织带和后跟提扣
+SHOES.canvasMule.colors = SHOES.canvas.colors; SHOES.bootMule.colors = SHOES.boot.colors.map((c, i) => [c[0], c[1], [0xf8ead9, c[2], c[2], 0xf9f0e2, c[2]][i], [0x8d7154, 0x2b292c, 0x8b8784, 0xb79b77, 0x5c4232][i], c[4], [0x966c42, 0x232326, 0x6a6765, 0xb8976f, 0x523626][i]]);       // 松糕底和松紧带另配颜色
 
 const NOISE = `
 float h2(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -35,10 +35,9 @@ void stitch(float d, float run, inout vec3 col, vec3 thread, float w){ float v =
 float leather(vec3 p){ float a = n3(p * 1.7), b = n3(p * 4.1); return .055 * a + .03 * b; }
 float L[8]; float run;
 float seg(vec2 p, vec2 a, vec2 b){ p -= a; b -= a; return length(p - b * clamp(dot(p, b) / dot(b, b), 0., 1.)); }
-/** 皮标上的压印字 WOOL，返回到笔画的距离（毫米） */
-float word(vec2 p){ float d = 9.; vec2 q = p + vec2(7.4, 0.); d = min(d, min(min(seg(q, vec2(-2.2, 2.6), vec2(-1.1, -2.6)), seg(q, vec2(-1.1, -2.6), vec2(0., 1.4))), min(seg(q, vec2(0., 1.4), vec2(1.1, -2.6)), seg(q, vec2(1.1, -2.6), vec2(2.2, 2.6)))));
-  for (int i = 0; i < 2; i++) { q = p + vec2(2.4 - float(i) * 5.2, 0.); d = min(d, abs(length(q * vec2(1.22, 1.)) - 2.6)); }
-  q = p - vec2(7.2, 0.); return min(d, min(seg(q, vec2(-1.2, 2.6), vec2(-1.2, -2.6)), seg(q, vec2(-1.2, -2.6), vec2(1.5, -2.6)))); }
+/** 字母 U、G、G，字高约 11，返回到笔画中线的距离 */
+float ugg(vec2 p){ vec2 q = p + vec2(9.7, 0.); float d = q.y > -2. ? length(vec2(abs(q.x) - 3.1, max(q.y - 4.6, 0.))) : abs(length(vec2(q.x, q.y + 2.)) - 3.1);
+  for (int i = 0; i < 2; i++) { q = p - vec2(float(i) * 9.7, 0.); float o = abs(length(vec2(q.x, max(abs(q.y) - 1.7, 0.))) - 3.1); if (q.x > .4 && q.y > -.5 && q.y < 2.5) o = min(length(q - vec2(3.0, 2.5)), length(q - vec2(3.1, -.5))); d = min(d, min(o, seg(q, vec2(.9, -.5), vec2(3.1, -.5)))); } return d; }
 `;
 // 每种材料一段：读 P / T / NN / L（烘好的画线距离），写 col、hgt（毫米）、rgh、occ
 const DESIGN = {
@@ -79,19 +78,14 @@ const DESIGN = {
     #define PIPE(d) { float q = d; float b = sqrt(max(0., 1. - (q * q) / 3.6)); hgt += 1.5 * b; float w = band(abs(q) - 2.0, .3); hgt -= .5 * smoothstep(.9, 0., abs(abs(q) - 2.2)); occ *= 1. - .28 * smoothstep(1.3, .1, abs(abs(q) - 2.5)); float z = smoothstep(.15, .3, .5 - abs(fract(run / 3.4) - .5)); col = mix(col, thread, smoothstep(1.0, .5, abs(abs(q) - .9)) * z * .75 * smoothstep(1., .3, aaW(q))); }
     if (uKind == 5) { if (L[1] > -4.) PIPE(L[1]) if (L[1] > 1.6) PIPE(L[0]) if (L[1] < -1.5) { hgt += .6 * smoothstep(-.4, .5, L[2]); occ *= 1. - .22 * smoothstep(-1.6, 0., L[2]) * step(L[2], 0.); stitch(L[2] - 1.4, run, col, thread, .3); }
       float b = L[3]; float t = over(8.5 - b); col = mix(col, uAccent * (1. + .2 * nap), t); hgt += .7 * smoothstep(9., 8., b); stitch(b - 7.3, T.x, col, thread, .3); }
-    else { float b = L[1], braid = over(11.5 - b); if (braid < 1.) PIPE(-(L[0] - 2.))                                                                    // 中缝滚边
-      if (braid > 0.) {                                                                                                                                 // 鞋口织带：深底上两道锯齿线，上下两条锁边
-        float u = atan(L[3], L[2]) / 3.14159, zig = abs(fract(u) - .5) * 4. - 1., m = (b - 5.8) / 3.0, w = aaW(m), rib = .5 + .5 * sin(b * 5.2); vec3 q = uTrim * (.86 + .2 * rib), cr = vec3(.86, .80, .68);
-        float a1 = smoothstep(.42 + w, .42 - w, abs(m - zig * .62 + .34)), a2 = smoothstep(.20 + w, .20 - w, abs(m - zig * .62 - .52)), tw = .80 + .26 * smoothstep(.1, .5, abs(fract(u * 9.) - .5));
-        q = mix(q, mix(uTrim * .45, cr, .35) * tw, a2); q = mix(q, cr * tw, a1); hgt += (.45 * max(a1, a2) + .12 * rib + .35) * braid;
-        float e = min(abs(b - 1.0), abs(b - 10.6)), ed = smoothstep(.95, .6, e); q = mix(q, mix(uTrim * .5, cr, .55) * (.7 + .4 * smoothstep(.12, .4, abs(fract(u * 5. + b * .35) - .5))), ed); hgt += .5 * ed * braid;
-        col = mix(col, q, braid); occ *= 1. - .3 * smoothstep(13.5, 11.5, b) * (1. - braid); } }
+    else PIPE(-(L[0] - 2.))                                                                                                                             // 中缝滚边
     if (uKind == 5 && P.z < -20.) {                                                                                                                     // 后跟皮标：缝上去的一小块，压印
-      vec2 g = vec2(-P.x * uSide, P.y - 27.); vec2 e = vec2(12.5, 7.6) - abs(g); float d = min(min(e.x, e.y), (e.x + e.y - 1.6) * .7071); vec3 tan_ = mix(vec3(.62, .43, .27), mainC, .25); float t = ply(d, .8, col, tan_ * (.94 + .12 * n3(P * .9))); rgh = mix(rgh, .62, t); stitch(d - 1.3, abs(e.x) < abs(e.y) ? g.y : g.x, col, tan_ * 1.5, .26); float w = word(g) ; hgt -= .45 * smoothstep(.75, .35, w) * t; col *= 1. - .55 * smoothstep(.75, .4, w) * t; }`,
-  // 后跟提扣：雪地靴是同料麂皮，雪地拖是织带
-  tab: `vec3 col; float e = uStrap.y - abs(T.x); if (uKind == 5) { float nap = n3(P * vec3(.35, .25, .35)) - .5; col = mainC * (1. + .25 * nap); rgh = .98; hgt += .07 * n3(P * 3.4); stitch(e - 1.4, T.y, col, mix(mainC * 1.35 + .03, vec3(.75, .6, .42), .25), .28); }
-    else { vec2 g = vec2(T.x * 1.1, T.y * .9); float h = abs(fract(g.x) - .5), v = smoothstep(.8, .3, aaW(g.x)), tw = abs(fract(g.y + h * (mod(floor(g.x), 2.) < 1. ? 1. : -1.)) - .5) * 2.; col = uTrim * (1.05 - .30 * v * (1. - tw)); hgt += .22 * tw * v - .3 * smoothstep(.3, .5, h) * v; rgh = .86; hgt += .3 * smoothstep(1.5, .9, e); }
-    { float q = min(abs(T.y - 8.), 9.); stitch(q, T.x, col, uKind == 5 ? mainC * 1.4 : uTrim * 1.5 + .02, .3); }`,
+      vec2 g = vec2(-P.x * uSide, P.y - 27.); vec2 e = vec2(12.5, 7.6) - abs(g); float d = min(min(e.x, e.y), (e.x + e.y - 1.6) * .7071); vec3 tan_ = mix(vec3(.62, .43, .27), mainC, .25); float t = ply(d, .8, col, tan_ * (.94 + .12 * n3(P * .9))); rgh = mix(rgh, .62, t); stitch(d - 1.3, abs(e.x) < abs(e.y) ? g.y : g.x, col, tan_ * 1.5, .26); float w = ugg(g / .62) * .62 - .22; hgt -= .45 * smoothstep(.75, .35, w) * t; col *= 1. - .55 * smoothstep(.75, .4, w) * t; }`,
+  // 雪地靴后跟的提扣：同料麂皮
+  tab: `float e = uStrap.y - abs(T.x), nap = n3(P * vec3(.35, .25, .35)) - .5; vec3 col = mainC * (1. + .25 * nap); rgh = .98; hgt += .07 * n3(P * 3.4); stitch(e - 1.4, T.y, col, mix(mainC * 1.35 + .03, vec3(.75, .6, .42), .25), .28); stitch(min(abs(T.y - 8.), 9.), T.x, col, mainC * 1.4, .3);`,
+  // 雪地拖后跟的松紧带：细罗纹，白边白字
+  band: `float e = uStrap.y - abs(T.y), u = -T.x * uSide, v = smoothstep(.8, .3, aaW(T.x * 1.3)); vec3 white = vec3(.90, .87, .81); float per = 40., x = (fract(u / per + .5) - .5) * per, ink = max(over(1.25 - ugg(vec2(x, T.y) / 1.05) * 1.05), over(2.5 - e));
+    float rib = abs(fract(T.x * 1.3) - .5) * 2., tw = abs(fract(T.y * 1.1 + .5 * step(.5, fract(T.x * .65))) - .5) * 2.; vec3 col = mix(uTrim, white, ink) * mix(1., .80 + .22 * rib + .06 * tw, v); hgt += .16 * rib * v + .10 * tw * v + .12 * ink; rgh = .9; hgt += .35 * smoothstep(1.2, .5, e);`,
   // 洞洞鞋是带贴图的扫描模型：取贴图明暗再染色；铆钉不是绿的，单独上色
   clog: `vec3 t = texture2D(uMap, vS).rgb; float lum = dot(t, vec3(.2126, .7152, .0722)), body = smoothstep(.015, .05, t.g - t.b); vec3 col = mix(uAccent * (.75 + .25 * smoothstep(.0, .4, lum)), mainC * mix(.50, 1.05, smoothstep(.10, .50, lum)), body); rgh = mix(.38, .58, body); hgt += .03 * n3(P * 2.4);`,
   metal: `vec3 col = vec3(.78, .78, .80); rgh = .28;`,
@@ -105,7 +99,7 @@ const DESIGN = {
       float up = band(y - 10.6, .75), lo = band(y + 9.2, 1.5); col = mix(col, uAccent, max(up, lo) * (1. - bump_ * (1. - lo))); hgt += .35 * max(up, lo) - .3 * band(y - 3.4, .35) * (1. - bump_);
       if (P.z > 116.) { vec2 g = vec2(T.x, y) / 2.5; vec2 f = abs(fract(vec2(g.x + g.y, g.x - g.y)) - .5); hgt += .55 * smoothstep(.06, .4, min(f.x, f.y)) * smoothstep(-4.5, -3.5, y) * smoothstep(11.5, 10.5, y) * smoothstep(.9, .3, aaW(g.x)); hgt -= .4 * band(y - 12.2, .4) + .4 * band(y + 5., .4); }
       if (P.z < -44. && abs(P.x) < 9. && y > -6. && y < 12.) { float b = min(9. - abs(P.x), min(y + 6., 12. - y)); col = mix(col, uAccent, over(b)); hgt += .5 * smoothstep(0., .8, b); col = mix(col, soleC, band(b - 1.6, .3)); } }`,
-  eva: `vec3 col = soleC; rgh = .82; { col *= .96 + .08 * n3(P * 1.3); hgt += .05 * n3(P * 2.); hgt -= .45 * band(P.y + 7.5, .4); }`,
+  eva: `vec3 col = soleC; rgh = .82; { col *= .96 + .08 * n3(P * 1.3); hgt += .05 * n3(P * 2.); if (uKind == 5) hgt -= .45 * band(P.y + 7.5, .4); }`,
   wrap: `vec3 col = uAccent * (1. + .26 * (n3(P * vec3(.14, .2, .14)) - .5) + .1 * (n3(P * 3.2) - .5)); rgh = .97; hgt += .07 * n3(P * 3.2); stitch(P.y - 10.2, T.x, col, uAccent * 1.4 + .03, .3);`,
   slide: `vec3 col = uKind == 3 ? mainC : soleC; rgh = .80; hgt += .05 * n3(P * 2.4) + .025 * n3(P * 6.);
     if (uKind == 3) { float on = vS.x, bed = vS.y, s = abs(T.x) / 70., m = min(P.z - 80. + 13. * s * s, 130. - 19. * s * s - P.z), v = smoothstep(.9, .35, aaW(T.x));                   // 一体发泡：鞋面一道道细棱，鞋垫有防滑点
@@ -139,7 +133,7 @@ export async function createShoes({ rig, stage, group, mats, feet }) {
     const c = colors[id] ??= { uMain: v(new THREE.Color()), uSec: v(new THREE.Color()), uSoleC: v(new THREE.Color()), uAccent: v(new THREE.Color()), uTrim: v(new THREE.Color()), ...textures(id) }, m = J.meta[id] ?? {};
     const eye = Array.from({ length: 16 }, (_, i) => new THREE.Vector3(...(m.eyes?.[i] ?? [999, 999, 999])));
     return { ...rig.legs[k].footUniforms, ...c, ...(id === 'clog' ? clogMaps() : {}), uSide: v(rig.legs[k].s), uKind: v(KIND[id]), uEye: v(eye), uStrap: v(new THREE.Vector2(...(m.strap ?? [0, 0]).map((q) => q * 1000))),
-      uBot: v(20), uBase: v(FL) };
+      uBot: v(id === 'bootMule' ? 44 : 20), uBase: v(FL) };
   }
   const VERT = `#define FOOT
     ${POSE_GLSL}
