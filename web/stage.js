@@ -30,9 +30,9 @@ export function createStage() {
     const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(env, 0.02).texture; pm.dispose();
   }
 
-  const DIR = new THREE.Vector3(-2.3, 1.8, 1.95); const key = new THREE.DirectionalLight(0xfff6ee, 3.5); key.position.set(-2.3, 2.3, 1.95); key.target.position.set(0, 0.5, 0); scene.add(key, key.target);
+  const key = new THREE.DirectionalLight(0xfff6ee, 3.5); key.position.set(-2.3, 2.3, 1.95); key.target.position.set(0, 0.5, 0); scene.add(key, key.target);
   key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0005; key.shadow.normalBias = 0.005; key.shadow.radius = 9;
-  Object.assign(key.shadow.camera, { left: -0.75, right: 0.75, top: 0.85, bottom: -0.75, near: .6, far: 6.6 });
+  Object.assign(key.shadow.camera, { left: -0.75, right: 0.75, top: 0.85, bottom: -0.75, near: 1.5, far: 6 });
   for (const [x, y, z, c, k] of [[2.6, 1.3, -1.3, 0xf0f4ff, 1.15], [-2.4, 1.1, -1.9, 0xf0f4ff, 0.6], [2.1, 0.7, 2.4, 0xffeadb, 0.55]]) {
     const l = new THREE.DirectionalLight(c, k); l.position.set(x, y, z); scene.add(l);
   }
@@ -68,12 +68,6 @@ export function createStage() {
     renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight); rt.setSize(Math.round(innerWidth * ratio), Math.round(innerHeight * ratio));
     camera.aspect = bg.uAspect.value = innerWidth / innerHeight; camera.fov = innerWidth < innerHeight ? 32 : 24; camera.updateProjectionMatrix();
   };
-  // 投影范围跟着镜头走：看全身时罩住整个人，看局部时收紧，影子的细节和虚化都合适
-  let extent = 0; const aimAt = new THREE.Vector3();
-  function frameShadow(target, distance, U) {
-    const want = THREE.MathUtils.clamp(distance * Math.tan(camera.fov * Math.PI / 360) * 1.55, .30, 1.12), full = want > 1.05; if (extent && Math.abs(want / extent - 1) < .04 && aimAt.distanceTo(target) < extent * .06) return;
-    extent = want; aimAt.copy(target); if (full) aimAt.y = Math.max(aimAt.y, .86); key.target.position.copy(aimAt); key.position.copy(aimAt).add(DIR); key.target.updateMatrixWorld(); Object.assign(key.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent }); key.shadow.camera.updateProjectionMatrix(); U.uShK.value = .75 / extent; key.shadow.normalBias = .005 * extent / .75;
-  }
   resize(); addEventListener('resize', resize);
   return {
     renderer, scene, camera, key,
@@ -82,7 +76,7 @@ export function createStage() {
       U.uSky.value.setHex(b.sky); U.uGround.value.setHex(b.ground); U.uAmb.value = b.amb;
       hemi.intensity = b.amb * 1.3; hemi.groundColor.setHex(b.ground); floor.material.opacity = b.sh;
     },
-    contact, frameShadow,
+    contact,
     lowerQuality() { if (ratio > 1) { ratio = Math.max(1, ratio * 0.75); resize(); } },
     render(t) {
       contact.render();

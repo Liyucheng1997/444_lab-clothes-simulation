@@ -1,5 +1,4 @@
-// 布料模拟：完整人物与衣橱。这里是装配、交互和界面。
-// 上半身 body.js / pose.js，头发 hair.js，衣服手套首饰 outfit.js / lace.js；腿脚 rig.js / motion.js / foot.js，丝袜 stocking.js / knit.js / tear.js，裙子 skirt.js，鞋 shoes.js，影棚 stage.js
+// 布料模拟：丝袜 × 百褶裙。这里是装配、交互和界面；丝袜见 stocking.js / knit.js，破洞见 tear.js，裙子见 skirt.js，影棚见 stage.js
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createStage, BACKDROPS } from './stage.js';
@@ -11,10 +10,6 @@ import { createRig } from './rig.js';
 import { createMotion } from './motion.js';
 import { createTears } from './tear.js';
 import { createShoes, SHOES } from './shoes.js';
-import { createBody, POKES } from './body.js';
-import { createPose, FACES, HANDS, PART_NAMES } from './pose.js';
-import { createHair, HAIR_COLORS } from './hair.js';
-import { createOutfit, COATS, GLOVES, JEWELS, PANTS, TOPS } from './outfit.js';
 
 const $ = (id) => document.getElementById(id);
 const [meta, rigData] = await Promise.all(['meta', 'rig'].map(async (n) => (await fetch('data/' + n + '.json')).json()));
@@ -62,7 +57,7 @@ function computeNormals(idx, x, nrm) {
 // ------------------------------------------------------------------ 场景
 const stage = createStage(), { renderer, scene, camera } = stage;
 const controls = new OrbitControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, dampingFactor: 0.07, minDistance: 0.07, maxDistance: 8, maxPolarAngle: Math.PI * 0.515, zoomToCursor: true, rotateSpeed: 0.7 });
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.07, minDistance: 0.07, maxDistance: 6, maxPolarAngle: Math.PI * 0.515, zoomToCursor: true, rotateSpeed: 0.7 });
 const bodyGroup = new THREE.Group(), pelvis = new THREE.Group(); scene.add(bodyGroup); bodyGroup.add(pelvis);      // pelvis：裙腰、衬裙、上衣，跟着骨盆起落
 
 const legs = [0, 1].map((k) => new LegCloth(meta, legPos, legNrm, k, sdf, sdfGrad));
@@ -109,9 +104,8 @@ const underMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader
     const mesh = new THREE.Mesh(g, m ? soleMat : shoeMat); mesh.castShadow = mesh.receiveShadow = true; shoes.add(mesh); stage.contact.add(mesh, underMat);
   }
 }
-let lining;
-{ // 裙内的安全裤：深色不透明，始终穿着
-  const S = 72, pos = [], ind = [], rows = [...meta.lining.slice(1), [meta.lining.at(-1)[0], 0.001, 0.001, 0]];
+{ // 裙内的衬裙：深色不透明
+  const S = 72, pos = [], ind = [], rows = [...meta.lining, [meta.lining.at(-1)[0], 0.001, 0.001, 0]];
   rows.forEach(([y, a, b, z], r) => {
     for (let k = 0; k < S; k++) {
       const t = k / S * Math.PI * 2; pos.push(a * Math.cos(t), y, b * Math.sin(t) + z);
@@ -119,22 +113,9 @@ let lining;
     }
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ind); g.computeVertexNormals();
-  lining = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x17171b, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.3 })); pelvis.add(lining);
+  pelvis.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x17171b, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.3 })));
 }
-// 两条裙子各自解算，只有穿着的那条在动；中长裙第一次选到时才建
-const SKIRT_KINDS = { pleat: { name: '百褶短裙' }, midi: { name: '百褶中裙', len: .53, rows: 46, sub: 8 } }, skirts = {};
-let skirt = null, SK = null, skMesh = null, windPower = 1;
-function useSkirt(kind) {
-  for (const q of Object.values(skirts)) q.skMesh.visible = q.skMesh.userData.belt.visible = false; if (!kind) { skirt = null; return; }
-  skirt = skirts[kind] ??= createSkirt({ sdf: hipSdf, sdfGrad: hipGrad, computeNormals, scene, bodyGroup: pelvis, ...SKIRT_KINDS[kind] }); SK = skirt.SK; skMesh = skirt.skMesh; skMesh.visible = skMesh.userData.belt.visible = true; skirt.wind.strength = windPower; SK.x.set(SK.calm); SK.p.set(SK.calm); SK.v.fill(0);
-}
-useSkirt('pleat');
-
-// ------------------------------------------------------------------ 上半身
-const hairPack = await (await fetch('data/hair.json')).json();
-const B = await createBody({ mats, group: bodyGroup, U, hairline: hairPack.hairline });
-B.cloth = { uPoke: { value: B.poke.map((v) => v.clone()) }, uPokeD: { value: B.pokeD.map((v) => v.clone()) } };
-const pose = createPose(B, rig, bodyGroup), [hair, outfit] = await Promise.all([createHair({ mats, group: bodyGroup, stage }), createOutfit({ mats, body: B, group: bodyGroup })]);
+const { SK, wind, stepSkirt, setSkirt, skMesh, skGeo } = createSkirt({ sdf: hipSdf, sdfGrad: hipGrad, computeNormals, scene, bodyGroup: pelvis });
 
 // ------------------------------------------------------------------ 声音：撕裂（一小段带颗粒感的噪声）
 let actx = null;
@@ -153,7 +134,7 @@ function ripSound() {
 // ------------------------------------------------------------------ 交互：抓取、拉破
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), plane = new THREE.Plane(), tmp = new THREE.Vector3();
 const motion = createMotion(feet, bodyGroup, rig, fly);
-let footGrab = false, upper = null;
+let footGrab = false;
 let grab = null, tension = 0, flight = null;
 const state = { d: 20, tight: 0.6 };
 const tearLimit = () => 0.215 - 0.06 * state.tight + 0.0005 * state.d;           // 越紧、越薄的丝袜越容易拉破
@@ -162,16 +143,15 @@ const uvOf = (i) => { const { SC, SR, length } = legs[0]; return { u: (i % SC) /
 renderer.domElement.addEventListener('pointerdown', (ev) => {
   flight = null; if (ev.button !== 0) return;
   setRay(ev);
-  if (grab || footGrab || upper) return;
-  const legOn = wear && !coversLeg(), targets = [...(legOn ? picks : []), ...(skirt ? [skMesh] : [])]; posePicks();
-  const hit = ray.intersectObjects(targets, false)[0], up = pickUpper(Math.min(hit?.distance ?? Infinity));
-  if (motion.down(ray, ev, Math.min(hit?.distance ?? Infinity, up?.distance ?? Infinity))) {
+  if (grab || footGrab) return;
+  if (wear) posePicks();
+  const hit = ray.intersectObjects(wear ? [...picks, skMesh] : [skMesh], false)[0];
+  if (motion.down(ray, ev, hit?.distance ?? Infinity)) {
     footGrab = true; controls.enabled = false;
     renderer.domElement.setPointerCapture(ev.pointerId);
     renderer.domElement.style.cursor = 'grabbing'; $('hint').classList.add('gone');
     return;
   }
-  if (up) { grabUpper(up, ev); return; }
   if (!hit) return;
   const isSt = hit.object !== skMesh, cloth = isSt ? legs[hit.object.userData.leg] : SK, locked = isSt ? cloth.fixed : cloth.pinned;
   const local = isSt ? bodyGroup.worldToLocal(hit.point.clone()) : skMesh.worldToLocal(hit.point.clone()), seen = isSt ? pickPos[cloth.leg] : cloth.x;
@@ -192,8 +172,7 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
   renderer.domElement.style.cursor = 'grabbing'; $('hint').classList.add('gone');
 }, true);
 renderer.domElement.addEventListener('pointermove', (ev) => {
-  trackPointer(ev); if (footGrab) { motion.move(ev); return; }
-  if (upper) { moveUpper(ev); return; }
+  if (footGrab) { motion.move(ev); return; }
   if (!grab) return;
   setRay(ev); if (!ray.ray.intersectPlane(plane, tmp)) return;
   if (grab.isSt) rig.unposeLeg(grab.cloth.leg, bodyGroup.worldToLocal(tmp), grab.centre[1]); else skMesh.worldToLocal(tmp);      // 解算在静止坐标里做
@@ -207,7 +186,6 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   grab.target.copy(grab.start).add(d);
 });
 function release() {
-  if (upper) dropUpper();
   if (footGrab) { motion.release(); footGrab = false; controls.enabled = true; renderer.domElement.style.cursor = ''; }
   if (!grab) return;
   if (grab.isSt) grab.cloth.free.fill(1); else SK.grabbed.fill(0);
@@ -215,57 +193,13 @@ function release() {
 }
 addEventListener('pointerup', release); addEventListener('pointercancel', release);
 
-// ------------------------------------------------------------------ 上半身、头发、衣服和光腿：先认出碰到的是哪个部位，再决定反应
-const pointer = new THREE.Vector3(0, 1.56, 3), local = new THREE.Ray(), inv4 = new THREE.Matrix4(), tq = new THREE.Vector3(), restP = new THREE.Vector3(); let hasPointer = false, dragMode = 0;
-const coversLeg = () => outfit.cur.pants === 'jeans' || outfit.cur.pants === 'wide';
-function trackPointer(ev) { setRay(ev); hasPointer = true; pose.at(B.ix('head'), B.eyes[0], tq); bodyGroup.localToWorld(tq); const d = camera.position.distanceTo(tq); bodyGroup.worldToLocal(pointer.copy(ray.ray.origin).addScaledVector(ray.ray.direction, Math.max(.25, Math.min(d * .72, d - .35)))); }
-function pickUpper(limit) {
-  let best = null; const test = (mesh, g, kind) => { const h = ray.intersectObject(mesh, false)[0]; if (h && h.distance < (best?.distance ?? limit)) best = { distance: h.distance, point: h.point, face: h.face, g, kind, mesh }; };
-  test(B.pickSkin(), B.skin.geometry, 'skin'); for (const m of [...Object.values(outfit.items), ...Object.values(outfit.gloves)]) if (m.visible) test(B.posed(m.geometry, m.geometry.index), m.geometry, m.userData.garment ? 'cloth' : 'glove');
-  if (!wear || coversLeg()) for (const p of picks) { const h = ray.intersectObject(p, false)[0]; if (h && h.distance < (best?.distance ?? limit) && uvOf(h.face.a).s * 1 < JOIN / (meta.leg.rows - 1) * meta.leg.length) best = { distance: h.distance, point: h.point, kind: 'leg', leg: p.userData.leg }; }
-  inv4.copy(bodyGroup.matrixWorld).invert(); local.copy(ray.ray).applyMatrix4(inv4); const h = hair.pick(local, best?.distance ?? limit); if (h) best = { distance: h.distance, point: bodyGroup.localToWorld(h.point.clone()), kind: 'hair', hair: h }; return best;
-}
-function partOf(h) {
-  if (h.kind === 'hair') return ['hair', h.hair.point.x > 0 ? 1 : -1]; if (h.kind === 'leg') return ['leg', h.leg ? 1 : -1];
-  const i = h.face.a, bone = B.boneAt(h.g, i); restP.fromBufferAttribute(h.g.attributes.position, i); const p = restP, s = p.x > 0 ? 1 : -1, n = bone.split('.')[0];
-  if (/upperleg|shank/.test(n)) return ['leg', s]; const f = n.match(/^finger(\d)/); if (f) return ['finger', s, +f[1] - 1]; if (/wrist|metacarpal/.test(n)) { const A = pose.arms[s > 0 ? 0 : 1], q = h.g.attributes.normal; return [q.getX(i) * A.pn.x + q.getY(i) * A.pn.y + q.getZ(i) * A.pn.z > .1 ? 'palm' : 'hand', s]; }
-  if (n === 'lowerarm02') return ['forearm', s]; if (n === 'lowerarm01') return [p.distanceTo(B.heads[B.ix('lowerarm01.' + (s > 0 ? 'L' : 'R'))]) < .055 ? 'elbow' : 'forearm', s]; if (n === 'upperarm02') return [p.distanceTo(B.heads[B.ix('lowerarm01.' + (s > 0 ? 'L' : 'R'))]) < .060 ? 'elbow' : 'upperarm', s]; if (/clavicle|shoulder01|upperarm01/.test(n)) return [p.y > 1.20 ? 'shoulder' : 'upperarm', s];
-  if (n.startsWith('neck')) return ['neck', s];
-  if (n === 'head') { const m = B.mouth, e = B.eyes[0]; if (Math.abs(p.x) > .073 && p.y < 1.62) return ['ear', s]; if (p.z < .02) return ['scalp', s]; if (Math.hypot(Math.abs(p.x) - e.x, (p.y - e.y) * 1.5) < .019) return ['eye', s]; if (Math.abs(p.x) < .017 && p.y > m.y + .020 && p.y < e.y + .008) return ['nose', s]; if (Math.hypot(p.x, (p.y - m.y) * 1.7) < .027) return ['mouth', s]; if (p.y < m.y - .016) return ['chin', s]; if (p.y > e.y + .020) return ['forehead', s]; return ['cheek', s]; }
-  if (Math.abs(p.x) > .115 && p.y > 1.31) return ['shoulder', s]; if (p.z < -.02) return ['back', s]; if (p.y < 1.17 && Math.abs(p.x) > .07) return ['waist', s]; return ['body', s];
-}
-// 按压与拉扯：一个局部位移团，松手后弹回
-const dents = []; let dentAt = 0;
-function dent(set, centre, r, d) { const i = dentAt++ % POKES, q = { set, i, d: d.clone(), v: new THREE.Vector3(), hold: true }; dents.splice(0, dents.length, ...dents.filter((x) => x.i !== i || x.set !== set)); set.uPoke.value[i].set(centre.x, centre.y, centre.z, r); set.uPokeD.value[i].copy(d); dents.push(q); return q; }
-function stepDents(dt) { for (const q of [...dents]) { if (!q.hold) { const n = Math.ceil(dt * 240), h = dt / n; for (let k = 0; k < n; k++) { q.v.addScaledVector(q.d, -900 * h).multiplyScalar(1 - 13 * h); q.d.addScaledVector(q.v, h); } } q.set.uPokeD.value[q.i].copy(q.d); if (!q.hold && q.d.length() < 2e-5 && q.v.length() < 2e-3) { q.set.uPoke.value[q.i].w = 0; dents.splice(dents.indexOf(q), 1); } } }
-let tagT = 0; const TAGS = { ...PART_NAMES, finger: '手指', leg: '腿' }, FN = ['拇指', '食指', '中指', '无名指', '小指'];
-function label(text, x, y) { const t = $('tag'); t.textContent = text; t.style.transform = `translate(${Math.min(x + 14, innerWidth - 130)}px,${Math.max(8, y - 34)}px)`; t.style.opacity = 1; tagT = .9; }
-function grabUpper(h, ev) {
-  const [part, s, finger] = partOf(h), start = bodyGroup.worldToLocal(h.point.clone()); upper = { part, s, h, x: ev.clientX, y: ev.clientY, start, now: start.clone() }; plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(tmp).clone(), h.point);
-  label(part === 'finger' ? FN[finger] : TAGS[part], ev.clientX, ev.clientY); controls.enabled = false; try { renderer.domElement.setPointerCapture(ev.pointerId); } catch (e) { /* 合成事件 */ } renderer.domElement.style.cursor = 'grabbing'; $('hint').classList.add('gone');
-  if (part === 'hair') { hair.hold(h.hair); return; } if (part === 'leg') { motion.legDown(h.leg ?? (s > 0 ? 1 : 0)); if (h.kind !== 'cloth' || !dragMode) return; }
-  const i = h.face.a, g = h.g, c = new THREE.Vector3(); for (const v of [h.face.a, h.face.b, h.face.c]) c.add(tq.fromBufferAttribute(g.attributes.position, v)); c.multiplyScalar(1 / 3); const n = new THREE.Vector3().fromBufferAttribute(g.attributes.normal, i), bone = B.bones[B.ix(B.boneAt(g, i))].matrixWorld; upper.rot = new THREE.Matrix3().setFromMatrix4(bone).transpose();
-  if (dragMode && h.kind === 'cloth') { upper.tug = dent(B.cloth, c, .048, n.clone().multiplyScalar(.004)); upper.base = upper.tug.d.clone(); upper.n = n.clone(); return; }
-  if (['cheek', 'forearm', 'upperarm', 'shoulder', 'palm', 'chin'].includes(part) && h.kind === 'skin') upper.press = dent(B.soft, c, part === 'cheek' ? .0135 : .016, n.multiplyScalar(part === 'cheek' ? -.0052 : -.0040));
-  pose.grabPart(part, s, start, finger);
-}
-function moveUpper(ev) {
-  setRay(ev); if (!ray.ray.intersectPlane(plane, tmp)) return; const p = bodyGroup.worldToLocal(tmp.clone()), u = upper, dx = ev.clientX - u.x, dy = ev.clientY - u.y; u.now.copy(p);
-  if (u.part === 'hair') { hair.grab?.target.copy(p); if (hair.grab && hair.grab.target.distanceTo(hair.grab.start) > .30) hair.grab.target.sub(hair.grab.start).setLength(.30).add(hair.grab.start); u.moved = Math.hypot(dx, dy) > 5; return; }
-  const d = p.clone().sub(u.start); if (u.tug) { const l = d.length(); if (l > 1e-6) d.multiplyScalar(.065 * Math.tanh(l / .065) / l); d.applyMatrix3(u.rot); u.tug.d.copy(u.base).add(d).addScaledVector(u.n, d.length() * .75); u.moved = true; tension = Math.min(1, l / .16); return; }
-  if (u.part === 'leg') { motion.legMove(d, Math.hypot(dx, dy)); return; } if (u.press && Math.hypot(dx, dy) > 5) { u.press.hold = false; u.press = null; } pose.dragTo(p, dx, dy);
-}
-function dropUpper() { const u = upper; upper = null; controls.enabled = true; renderer.domElement.style.cursor = ''; if (u.press) u.press.hold = false; if (u.tug) { u.tug.hold = false; return; } if (u.part === 'hair') { hair.drop(); if (!u.moved) pose.touch('hair', u.s); return; } if (u.part === 'leg') { motion.legUp(); return; } const d = pose.drop(); if (d?.moved) picked('poses', 'free', 'poseName', '自由摆姿'); }
-
 // ------------------------------------------------------------------ 镜头：绕着目标走弧线，不会从腿里穿过去
 const VIEWS = {
-  full: [[-.92, .98, 5.05], [0, .795, 0]], back: [[1.2, 1.05, -4.9], [0, .795, 0]], side: [[-4.8, .98, 1.5], [0, .795, .03]],
-  upper: [[-.42, 1.40, 2.05], [0, 1.27, .02]], face: [[-.20, 1.575, 1.02], [0, 1.545, .03]], hand: [[-.30, 1.42, 1.15], [-.15, 1.33, .2]],
+  full: [[-0.62, 0.62, 2.78], [0, 0.505, 0]], back: [[0.75, 0.6, -2.75], [0, 0.505, 0]], side: [[-2.35, 0.55, 1.2], [0, 0.44, 0.03]],
   knee: [[-0.40, 0.56, 0.98], [-0.01, 0.46, 0.02]], foot: [[0.40, 0.43, 0.80], [0, 0.066, 0.05]], macro: [[-0.115, 0.415, 0.205], [-0.062, 0.40, 0.03]],
 };
 const sa = new THREE.Spherical(), sb = new THREE.Spherical();
 function fly(name, instant) {
-  if (name === 'hand' && !instant) { if (pose.mode !== 'nails') pickPose('nails'); }
   const [p, t] = name === 'foot' && heels ? [[.444, .514, .892], [0, .068, .087]] : VIEWS[name], p1 = new THREE.Vector3(...p), t1 = new THREE.Vector3(...t);
   if (innerWidth <= 720) {                                                       // 手机上面板占了下半屏：退远一点，让同样的内容落进剩下的画面
     const k = (innerHeight - 60) / Math.max(160, $('panel').getBoundingClientRect().top - 60) * Math.tan(12 * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360);
@@ -292,7 +226,7 @@ for (const b of $('views').children) b.onclick = () => fly(b.dataset.v);
 
 // ------------------------------------------------------------------ 面板
 const COLORS = [['墨黑', 0x08080a], ['烟灰', 0x3d3d42], ['咖啡', 0x2e1a12], ['裸肤', 0xb57f60], ['奶茶', 0xcfa58a], ['象牙白', 0xeee8de], ['藏青', 0x0d1530], ['酒红', 0x3a0711], ['墨绿', 0x0c2419], ['藕粉', 0xd79aa0]];
-const SKINS = [['白皙', 0xf6d6c9], ['自然', 0xe3b193], ['小麦', 0xbd8560], ['深色', 0x74462f]];
+const SKINS = [['白皙', 0xfbdcd2], ['自然', 0xe3b193], ['小麦', 0xbd8560], ['深色', 0x74462f]];
 const LENGTHS = [['连裤袜', 0, 0.03], ['过膝袜', 0.262, 0.05], ['小腿袜', 0.445, 0.034], ['短袜', 0.69, 0.028]];      // 名称, 袜口位置（沿腿，米）, 罗口宽
 const css = (h) => '#' + h.toString(16).padStart(6, '0');
 let ready = false;
@@ -359,6 +293,7 @@ function shoeColors() {                                                         
     shoePick[shoe] = i; if (heels) { shoeMat.color.setHex(c[1]); shoeMat.roughness = c[2]; shoeMat.clearcoat = c[3]; } else flats.color(shoe, c);
   }, shoePick[shoe] ?? 0);
 }
+swatches($('skirts'), SKIRTS, (c) => c[1], (_, i) => setSkirt(i), 1);
 swatches($('bgs'), BACKDROPS.map((b) => [b.name, b.hi]), (c) => css(c[1]), (_, i) => stage.setBackdrop(i, U));
 let lengthChoice = 0;
 function selectLength(i) {
@@ -377,7 +312,7 @@ const bind = (id, fn) => { $(id).oninput = (e) => fn(+e.target.value); fn(+$(id)
 $('denier').oninput = (e) => setDenier(+e.target.value);
 $('gloss').oninput = (e) => setGloss(+e.target.value);
 bind('tight', (t) => { state.tight = t; U.uLoose.value = 1.15 - 1.05 * t; for (const l of legs) l.soft = 0.25 + (1 - t) * 2.6; });
-bind('wind', (w) => { windPower = w; if (skirt) skirt.wind.strength = w; });
+bind('wind', (w) => { wind.strength = w; });
 $('wire').onchange = (e) => { for (const p of picks) p.visible = !!wear && e.target.checked; };
 $('fold').onclick = () => { const f = $('panel').classList.toggle('folded'); $('fold').setAttribute('aria-expanded', String(!f)); $('fold').textContent = f ? '展开' : '收起'; };
 let twistT = -1;
@@ -387,7 +322,7 @@ function dress(legwear, kind) {
   const was = heels, first = !shoePick.ready; release(); wear = legwear; shoe = kind; heels = kind === 'heels';
   const reframe = was !== heels && controls.target.y < .15;
   U.uWear.value = wear; U.uShoe.value = +heels; shoes.visible = heels; flats.show(kind); shoeColors();
-  $('footPanel').hidden = heels; $('feetLocked').hidden = !heels; $('stockPanel').hidden = !wear;
+  $('footPanel').hidden = heels; $('stockPanel').hidden = !wear;
   Array.from($('wear').children).forEach((b, i) => { b.classList.toggle('on', wear === i); b.setAttribute('aria-pressed', String(wear === i)); });
   Array.from($('shoeKinds').children).forEach((b) => { const on = b.dataset.id === shoe; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   motion.setWear(!heels, wear === 1, SHOES[kind]); if (heels) rig.rest(); selectLength(lengthChoice);
@@ -401,82 +336,37 @@ function dress(legwear, kind) {
     fabrics[k].visible = !!wear;
     feet[k].mesh.visible = !heels; feet[k].fabric.visible = !heels && !!wear;
   }
-  if (reframe && !dress.quiet) fly('foot');
-  
-  if (kind !== 'none' && controls.target.y > .3 && !first && was === heels && kind !== dress.last && !dress.quiet) fly('foot'); dress.last = kind; shoePick.ready = true;
+  if (reframe) fly('foot');
+  $('hint').textContent = wear ? '拖动丝袜或裙摆，滚轮放大查看针脚。' : heels ? '拖动裙摆，拖空白处旋转视角。' : SHOES[kind]?.closed ? '拖动鞋子摆姿，拖空白处旋转视角。' : '拖动脚趾或脚背摆姿，拖空白处旋转视角。';
+  if (kind !== 'none' && controls.target.y > .3 && !first && was === heels && kind !== dress.last) fly('foot'); dress.last = kind; shoePick.ready = true;
 }
 Array.from($('wear').children).forEach((b, i) => { b.onclick = () => dress(i, shoe); });
 for (const [id, name] of [['none', '不穿鞋'], ...Object.entries(SHOES).map(([k, v]) => [k, v.name])]) {
   const b = document.createElement('button'); b.type = 'button'; b.dataset.id = id; b.textContent = name; b.onclick = () => dress(wear, id); $('shoeKinds').appendChild(b);
 }
 dress(0, 'none');
-
-// —— 分类：上装、下装、手饰、妆发、动作
-function category(id) { for (const b of $('cats').children) b.classList.toggle('on', b.dataset.c === id); document.querySelectorAll('#panel>section').forEach((q) => { q.hidden = q.dataset.p !== id; }); $('panel').scrollTop = 0; }
-for (const b of $('cats').children) b.onclick = () => category(b.dataset.c); category('act');
-function picked(box, id, label_, name) { for (const b of $(box).children) { const on = b.dataset.id === String(id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } if (label_) $(label_).textContent = name; }
-function chips(box, list, pick) { for (const [id, name] of list) { const b = document.createElement('button'); b.type = 'button'; b.dataset.id = id; b.textContent = name; b.onclick = () => pick(id); $(box).appendChild(b); } }
-function colorRow(box, list, on, pick) { $(box).replaceChildren(); swatches($(box), list, (c) => (typeof c[1] === 'number' ? css(c[1]) : c[1]), pick, on); }
-const mem = { top: {}, coat: {}, bottom: { pleat: 1, midi: 0 }, glove: {} };
-function pickTop(id, c = mem.top[id] ?? 0) { outfit.top(id); picked('tops', id, 'topName', TOPS[id].name); colorRow('topColors', TOPS[id].colors, c, (q, i) => { mem.top[id] = i; outfit.paint(id, q); }); }
-function pickCoat(id, c = mem.coat[id] ?? 0) { outfit.coat(id); picked('coats', id, 'coatName', COATS[id].name); $('coatRow').hidden = id === 'none'; if (id !== 'none') colorRow('coatColors', COATS[id].colors, c, (q, i) => { mem.coat[id] = i; outfit.paint(id, q); }); }
-function pickBottom(id, c = mem.bottom[id] ?? 0) {
-  release(); const isSkirt = id in SKIRT_KINDS; useSkirt(isSkirt ? id : null); outfit.pants(isSkirt ? null : id); lining.visible = isSkirt; U.uPantY.value = isSkirt ? 9 : outfit.meta.items[id].hem + .030; picked('bottoms', id, 'bottomName', (SKIRT_KINDS[id] ?? PANTS[id]).name);
-  colorRow('bottomColors', isSkirt ? SKIRTS : PANTS[id].colors, c, (q, i) => { mem.bottom[id] = i; if (isSkirt) skirt.setSkirt(i); else outfit.paint(id, q); });
-}
-function pickGlove(id, c = mem.glove[id] ?? 0) { picked('gloves', id, 'gloveName', GLOVES[id].name); $('gloveRow').hidden = id === 'none'; if (id === 'none') outfit.glove('none'); else colorRow('gloveColors', GLOVES[id].colors, c, (q, i) => { mem.glove[id] = i; outfit.glove(id, q); }); }
-function pickHair(id) { hair.setStyle(id); picked('hairs', id, 'hairName', hair.styles[id].title); }
-function pickPose(id) { pose.choose(id); picked('poses', id, 'poseName', pose.MOVES[id][0]); }
-function pickFace(id) { pose.face(id); picked('faces', id, 'faceName', FACES[id].name); }
-chips('tops', Object.entries(TOPS).map(([k, v]) => [k, v.name]), pickTop); chips('coats', Object.entries(COATS).map(([k, v]) => [k, v.name]), pickCoat); chips('bottoms', [...Object.entries(SKIRT_KINDS), ...Object.entries(PANTS)].map(([k, v]) => [k, v.name]), pickBottom);
-chips('gloves', Object.entries(GLOVES).map(([k, v]) => [k, v.name]), pickGlove); chips('hairs', Object.entries(hair.styles).map(([k, v]) => [k, v.title]), pickHair); chips('poses', Object.entries(pose.MOVES).map(([k, v]) => [k, v[0]]), pickPose); chips('faces', Object.entries(FACES).map(([k, v]) => [k, v.name]), pickFace);
-function pickJewel(k, i) { outfit.jewel(k, i); picked('j-' + k, i); } for (const [k, list] of Object.entries(JEWELS)) chips('j-' + k, list.map(([n], i) => [i, n]), (i) => pickJewel(k, +i));
-let handOf = 1; const segs = (box, on, fn) => { const c = Array.from($(box).children), show = (i) => c.forEach((b, j) => { b.classList.toggle('on', i === j); b.setAttribute('aria-pressed', String(i === j)); }); c.forEach((b, i) => { b.onclick = () => { show(i); fn(i); }; }); show(on); };
-segs('handSide', 1, (i) => { handOf = i; }); segs('dragMode', 0, (i) => { dragMode = i; });
-chips('hands', Object.entries(HANDS).map(([k, v]) => [k, v.name]), (id) => { pose.hand(id === 'relax' ? null : id, handOf === 1 ? null : handOf === 0 ? 1 : 0); picked('hands', id); });
-$('gaze').onchange = (e) => pose.look(e.target.checked); $('focusHand').onclick = () => fly('hand');
-swatches($('hairColors'), HAIR_COLORS, (c) => css(c[1]), ([, a, b]) => { hair.setColor(a, b); B.look.uHair.value.setHex(a); }, 1);
-swatches($('lips'), [['原色', null], ['豆沙', 0xb0605c], ['正红', 0xa3131f], ['蜜桃', 0xd97a68], ['玫瑰', 0xb53a5a], ['浆果', 0x5e1626]], (c) => c[1] && css(c[1]), ([, h]) => { B.look.uLipOn.value = h ? .8 : 0; if (h) B.look.uLip.value.setHex(h); }, 3);
-swatches($('irises'), [['深棕', 0x2b170c], ['琥珀', 0x7a4a18], ['灰蓝', 0x4a6880], ['灰绿', 0x55694a], ['紫灰', 0x65587a]], (c) => css(c[1]), ([, h]) => B.eyeU.uIris.value.setHex(h)); bind('blush', (x) => { B.look.uBlush.value = x; B.look.uShadow.value = .15 + x * .5; });
-// 整套搭配：[上衣, 颜色, 外套, 颜色, 下装, 颜色, 丝袜款式 / 颜色 / 长度, 鞋, 鞋色, 手套, 颜色, 发型, 首饰]
-const LOOKS = {
-  city: ['城市', '衬衫、百褶中裙、薄丝袜、高跟鞋', { top: ['shirt', 3], coat: ['none'], bottom: ['midi', 3], sock: ['plain', 3, 0], shoe: ['heels', 1], glove: ['none'], hair: 'bangs', jewel: { neck: 2, ear: 1 } }],
-  lace: ['蕾丝手套', '背心、中裙、蕾丝短手套、珍珠', { top: ['tank', 1], coat: ['none'], bottom: ['midi', 4], sock: [null, 0, 0], shoe: ['heels', 0], glove: ['lace', 0], hair: 'airwave', jewel: { neck: 1, ear: 1, ring: 1 } }],
-  weekend: ['周末', 'T 恤、直筒牛仔裤、厚底板鞋', { top: ['tee', 0], coat: ['none'], bottom: ['jeans', 1], sock: null, shoe: ['court', 0], glove: ['none'], hair: 'pony', jewel: { ear: 2 } }],
-  office: ['通勤', '衬衫、阔腿西裤、金锁骨链', { top: ['shirt', 1], coat: ['none'], bottom: ['wide', 0], sock: null, shoe: ['trainer', 0], glove: ['none'], hair: 'bob', jewel: { neck: 2, ear: 1, glasses: 1 } }],
-  cozy: ['冬日', '毛衣、短裙、厚袜、雪地靴', { top: ['knit', 0], coat: ['none'], bottom: ['pleat', 3], sock: ['plain80', 2, 0], shoe: ['boot', 0], glove: ['wool', 0], hair: 'airwave', jewel: { head: 1 } }],
-  soft: ['开衫', '背心、针织开衫、短裤、凉拖', { top: ['tank', 0], coat: ['cardigan', 1], bottom: ['shorts', 3], sock: null, shoe: ['slide', 1], glove: ['none'], hair: 'bangs', jewel: { neck: 2 } }],
-};
-function wearLook(id) {
-  const L = LOOKS[id][2]; dress.quiet = true; pickTop(...L.top); pickCoat(...L.coat); pickBottom(...L.bottom); shoePick[L.shoe[0]] = L.shoe[1]; dress(+!!L.sock, L.shoe[0]); dress.quiet = false;
-  if (L.sock) { const st = STYLES.find((q) => q.id === L.sock[0]) ?? STYLES[0]; setStyle(st); if (L.sock[0] === 'plain80') setDenier(80); $('colors').children[L.sock[1]].click(); selectLength(L.sock[2]); } pickGlove(...L.glove); pickHair(L.hair); for (const k of Object.keys(JEWELS)) pickJewel(k, L.jewel[k] ?? 0);
-  $('lookName').textContent = LOOKS[id][0]; for (const b of $('looks').children) b.classList.toggle('on', b.dataset.id === id);
-}
-for (const [id, [n, d]] of Object.entries(LOOKS)) { const b = document.createElement('button'), h = document.createElement('b'), q = document.createElement('span'); b.type = 'button'; b.dataset.id = id; h.textContent = n; q.textContent = d; b.append(h, q); b.onclick = () => wearLook(id); $('looks').appendChild(b); }
-wearLook('soft'); pickPose('idle'); pickFace('calm'); picked('hands', 'relax');
 $('reset').onclick = () => {
-  motion.reset(); motion.choose(1); pose.hand(null); picked('hands', 'relax'); pickPose('idle'); pickFace('calm'); hair.reset();
+  motion.reset();
   release(); for (const l of legs) l.reset();
-  if (skirt) { SK.x.set(SK.calm); SK.p.set(SK.calm); SK.v.fill(0); } twistT = -1; bodyGroup.rotation.y = 0; $('repair').onclick(); fly('full');
+  SK.x.set(SK.calm); SK.p.set(SK.calm); SK.v.fill(0); twistT = -1; bodyGroup.rotation.y = 0; $('repair').onclick(); fly('full');
 };
 
 // ------------------------------------------------------------------ 主循环
-fly('full', true); $('loading').remove();
+fly('foot', true); $('loading').remove();
 const clock = new THREE.Clock(); let acc = 0, frames = 0, fpsT = 0, shownTension = 0, slow = 0, time = 0;
-const skirtAt = new THREE.Vector3(), shove = [0, 0, 0], lastPelvis = new THREE.Vector3(NaN), pelvisV = new THREE.Vector3(), pq = new THREE.Quaternion();
+const shove = [0, 0, 0], lastPelvis = new THREE.Vector3(NaN), pelvisV = new THREE.Vector3(), pq = new THREE.Quaternion();
 function followPelvis(dt) {                                                      // 裙腰跟着骨盆走，裙摆因惯性慢半拍
-  const b = rig.body, at_ = skirtAt.set(b.x, b.y, b.z).applyAxisAngle(THREE.Object3D.DEFAULT_UP, bodyGroup.rotation.y); pelvis.position.set(b.x, b.y, b.z); if (skirt) skMesh.position.copy(at_);
+  const b = rig.body; pelvis.position.set(b.x, b.y, b.z); skMesh.position.copy(pelvis.position).applyAxisAngle(THREE.Object3D.DEFAULT_UP, bodyGroup.rotation.y);
   if (dt > 1e-4 && lastPelvis.x === lastPelvis.x) {
-    const s = 1 / Math.max(dt, 1 / 120), n = [0, 1, 2].map((k) => THREE.MathUtils.clamp((at_.getComponent(k) - lastPelvis.getComponent(k)) * s, -.6, .6));
+    const s = 1 / Math.max(dt, 1 / 120), n = [0, 1, 2].map((k) => THREE.MathUtils.clamp((skMesh.position.getComponent(k) - lastPelvis.getComponent(k)) * s, -.6, .6));
     n.forEach((v, k) => { shove[k] += (v - pelvisV.getComponent(k)) * .8; pelvisV.setComponent(k, v); });
   }
-  if (dt > 1e-4 || lastPelvis.x !== lastPelvis.x) lastPelvis.copy(at_);
+  if (dt > 1e-4 || lastPelvis.x !== lastPelvis.x) lastPelvis.copy(skMesh.position);
   const c = stage.contact; c.rotation = bodyGroup.rotation.y; c.centre.set(0, 0, 0); if (!heels) for (const l of rig.legs) c.centre.addScaledVector(l.ankle1, .5); c.centre.y = 0; c.centre.z += heels ? .08 : .05; c.centre.applyAxisAngle(THREE.Object3D.DEFAULT_UP, bodyGroup.rotation.y);
 }
 // 当前姿势下到身体表面的大致距离，只用来挡镜头
 function bodyDist(x, y, z) {
   let d = 9; const b = rig.body;
-  if (y > 1.0) { const P = pose.P, h = P[B.ix('head')], c = P[B.ix('spine02')]; d = Math.min(Math.hypot(x - h.x, (y - h.y - .055) * .85, z - h.z - .01) - .135, Math.hypot(x - c.x, Math.max(0, Math.abs(y - c.y) - .14), z - c.z) - .150); return y > 1.12 ? d : Math.min(d, sdf(x - b.x, y - b.y, z - b.z)); }
   if (y > .9 + b.y) return sdf(x - b.x, y - b.y, z - b.z);
   for (const l of rig.legs) {
     if ((x < (l.hip1.x + l.ankle1.x) / 2 - l.s * .06) === (l.s > 0) && heels) continue;
@@ -493,12 +383,8 @@ function layout() {                                                             
   shift = shift ? [shift[0] + (tx - shift[0]) * 0.15, shift[1] + (ty - shift[1]) * 0.15] : [tx, ty];
   camera.setViewOffset(innerWidth, innerHeight, shift[0], shift[1], innerWidth, innerHeight);
 }
-const hairPush = [0, 0, 0], lastBody = [0, 0, 0], ballsOut = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, r: 0 }));
-function handBalls() {                                                           // 手垂在身侧时把裙摆压住一点
-  pose.arms.forEach((A, k) => { for (const [j, b, r] of [[0, A.wr, .034], [1, B.ix('finger3-1.' + A.S), .040]]) { const o = ballsOut[k * 2 + j]; tq.copy(pose.P[b]).applyAxisAngle(THREE.Object3D.DEFAULT_UP, bodyGroup.rotation.y).sub(skMesh.position); o.x = tq.x; o.y = tq.y; o.z = tq.z; o.r = r; } }); return ballsOut;
-}
 function tick(real) {
-  motion.step(real); pose.step(real, hasPointer ? pointer : null); followPelvis(real); stepDents(real); if (tagT > 0 && (tagT -= real) <= 0) $('tag').style.opacity = 0;
+  motion.step(real); followPelvis(real);
   const dt = 1 / 60; acc = Math.min(acc + real, dt * 2); time += real;
   while (acc >= dt) {
     acc -= dt;
@@ -510,13 +396,12 @@ function tick(real) {
       const a = bodyGroup.rotation.y, ca = Math.cos(a), sn = Math.sin(a), pull = Math.hypot(g.x - c[0], g.y - c[1], g.z - c[2]);
       if (pull > 0.03) cone = { tx: g.x * ca + g.z * sn, ty: g.y, tz: -g.x * sn + g.z * ca, cx: c[0] * ca + c[2] * sn, cy: c[1], cz: -c[0] * sn + c[2] * ca, r: Math.min(0.05 + 0.6 * pull, 0.17) };
     }
-    if (skirt) skirt.stepSkirt(dt, grab && !grab.isSt ? grab : null, bodyGroup.rotation.y, cone, shove, handBalls());
+    stepSkirt(dt, grab && !grab.isSt ? grab : null, bodyGroup.rotation.y, cone, shove);
     shove.fill(0);
   }
   legs.forEach((l, k) => { if (l.dirty) { l.writeDisp(dispData); dispTex.needsUpdate = true; } });
   if (picks[0].visible) posePicks();
-  if (skirt) { computeNormals(SK.idx, SK.x, SK.nrm); const g = skMesh.geometry.attributes; g.position.needsUpdate = g.normal.needsUpdate = true; }
-  hairPush[0] = (rig.body.x - lastBody[0]) * .8 + (bodyGroup.rotation.y - lastBody[2]) * .05; hairPush[2] = (rig.body.z - lastBody[1]) * .8; lastBody[0] = rig.body.x; lastBody[1] = rig.body.z; lastBody[2] = bodyGroup.rotation.y; hair.step(real, pose, B, windPower, hairPush); outfit.step(pose);
+  computeNormals(SK.idx, SK.x, SK.nrm); skGeo.attributes.position.needsUpdate = skGeo.attributes.normal.needsUpdate = true;
   if (!grab) tension *= 0.8;
   if (Math.abs(tension - shownTension) > 0.004) {
     shownTension = tension; const el = $('tension');
@@ -527,7 +412,7 @@ function tick(real) {
   controls.update();
   const p = bodyGroup.worldToLocal(tmp.copy(camera.position)), d = bodyDist(p.x, p.y, p.z);
   if (d < 0.05) { const g = bodyGrad(p.x, p.y, p.z), k = 0.05 - d; p.x += g[0] * k; p.y += g[1] * k; p.z += g[2] * k; camera.position.copy(bodyGroup.localToWorld(p)); }      // 镜头不钻进腿里
-  stage.frameShadow(controls.target, camera.position.distanceTo(controls.target), U); stage.render(time);
+  stage.render(time);
 }
 function frame() {
   const raw = clock.getDelta(); tick(Math.min(raw, 0.05));
@@ -538,5 +423,5 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-window.__sim = { dress, legs, feet, motion, rig, B, pose, hair, outfit, wearLook, pickTop, pickCoat, pickBottom, pickGlove, pickHair, pickPose, pickFace, pickJewel, partOf, pickUpper, get SK() { return SK; }, U, camera, controls, bodyGroup, tears, tick, fly, setStyle, STYLES, state, stage, grabState: () => grab };
+window.__sim = { dress,  legs, feet, motion, rig,  SK, U, camera, controls, bodyGroup, tears, tick, fly, setStyle, STYLES, state, stage, grabState: () => grab };
 frame();

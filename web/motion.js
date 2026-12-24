@@ -245,16 +245,10 @@ export function createMotion(feet, body, rig, fly) {
     f.forEach((p, k) => {
       p.roll += .006 * drift(life * 1.1, k + 4);
       p.curl = p.curl.map((v, i) => v + .016 * drift(life * 1.3 + i * .7, k * 5 + i));
-      if (!mode) { const m = manual[k]; p.lift += m.lift; p.x += m.x; p.z += m.z; b.x -= side(k) * min(.05, m.lift * .5); p.pitch += m.pitch + .5 * smoothLift(m.lift); p.yaw += m.yaw; p.curl = p.curl.map((v, i) => v + m.curl[i]); }
+      if (!mode) { const m = manual[k]; p.pitch += m.pitch; p.yaw += m.yaw; p.curl = p.curl.map((v, i) => v + m.curl[i]); }
     });
     return [f, b];
   }
-  const smoothLift = l => THREE.MathUtils.smoothstep(l, .02, .2);
-  let legGrab = null;
-  function legDown(k) { if (!enabled) return false; legGrab = { k, moved: false, p: { ...manual[k] } }; return true; }
-  function legMove(d, px) { if (!legGrab) return; if (!legGrab.moved) { if (px < 5) return; if (mode) choose(0); legGrab.moved = true; legGrab.p = { ...manual[legGrab.k] }; } const m = manual[legGrab.k], q = legGrab.p, s = side(legGrab.k); m.lift = clamp(q.lift + d.y, 0, .34); m.z = clamp(q.z + d.z, -.24, .30); m.x = clamp(q.x + d.x * s, -.03, .16); }
-  function legUp() { const g = legGrab; legGrab = null; if (g && !g.moved) taps2[g.k] = .7; return g; }
-  const taps2 = [0, 0];
   function step(dt) {
     if (!enabled) return;
     elapsed += dt * +$('tempo').value; life += dt;
@@ -281,7 +275,6 @@ export function createMotion(feet, body, rig, fly) {
         const u = 1 - taps[k] / .42, up = key(u, [0, 0, .42, 1, .52, 1, .82, 0]);
         goal.pitch -= up * .30; goal.curl = goal.curl.map(v => v - up * .35); b.x += side(other(k)) * .008 * up;
       }
-      if (taps2[k] > 0) { taps2[k] = max(0, taps2[k] - dt); const u = 1 - taps2[k] / .7, up = key(u, [0, 0, .28, 1, .5, .6, 1, 0]); goal.z += .16 * up; goal.lift += .11 * up; goal.pitch -= .12 * up; b.x += side(other(k)) * .02 * up; }      // 膝跳反射
       if (sock) {                                              // 袜头把脚趾拢在一起，不能各动各的
         goal.fan *= .35;
         const mean = goal.curl.reduce((a, v) => a + v, 0) / 5;
@@ -296,7 +289,7 @@ export function createMotion(feet, body, rig, fly) {
     rig.solve(pose, hips);
   }
   reset(); choose(START); step(1 / 60);
-  return { down, move, release, legDown, legMove, legUp, step, reset, choose, pose, hips,
+  return { down, move, release, step, reset, choose, pose, hips,
     seek(t) { elapsed = t; life = t; const [f, b] = goalPose(); f.forEach((g, k) => { CH.forEach((c, i) => { sp[k].x[i] = g[c]; sp[k].v[i] = 0; }); g.curl.forEach((v, i) => { sp[k].x[7 + i] = v; sp[k].v[7 + i] = 0; }); }); BODY.forEach((c, i) => { sb.x[i] = b[c]; sb.v[i] = 0; }); step(1e-4); },
     setWear(active, socks, kind) { enabled = active; sock = socks; shoe = kind ?? null; if (!enabled) reset(); else { if (!mode) choose(START); step(1e-4); } } };
 }

@@ -6,6 +6,3 @@ __pycache__/
 
 # 参考用的录屏素材，不属于本项目
 录屏_*.mp4
-
-# 由 build_body.py 生成的中间结果
-scripts/body_merged.npz

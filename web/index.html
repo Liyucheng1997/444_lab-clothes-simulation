@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
-<title>布料模拟 · 人物与衣橱</title>
+<title>布料模拟 · 足部与丝袜</title>
 <style>
   :root{--ink:#2b2724;--sub:#75695f;--line:rgba(60,45,35,.13);--on:#8a5a3c}
   html,body{margin:0;height:100%;background:#b5aea6;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--ink)}
@@ -48,7 +48,7 @@
   .btns .main{background:var(--ink);color:#faf7f3}
   .btns button:active,#views button:active{transform:translateY(1px)}
   #views{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:999px;background:rgba(250,247,243,.82);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 6px 24px rgba(50,35,25,.14)}
-  #views button{padding:8px 13px;border-radius:999px;font-size:13px;white-space:nowrap}
+  #views button{padding:8px 15px;border-radius:999px;font-size:13px;white-space:nowrap}
   #views button:hover{background:rgba(80,60,45,.1)}
   #hint{position:fixed;left:20px;bottom:30px;max-width:15em;line-height:1.6;font-size:12px;color:#4d443d;pointer-events:none;transition:opacity .5s}
   #hint.gone{opacity:0}
@@ -57,7 +57,7 @@
   #tension i{display:block;height:100%;width:0;background:var(--ink)}
   #tension.hot i{background:#c2452b}
   #fps{position:fixed;left:16px;top:14px;font-size:12px;color:rgba(60,45,35,.55);pointer-events:none}
-  #loading{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;font-size:14px;color:#5b5149;background:#c9c2ba}
+  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#5b5149;background:#c9c2ba}
   #wear{margin:12px 0}
   #moves{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
   .chips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
@@ -65,27 +65,15 @@
   #moves button:nth-child(2){grid-row:1;grid-column:1/3}
   #moves button:first-child{grid-row:1;grid-column:3}
   #moves .on,.chips .on,#challenge.on{background:var(--on);color:white}
-  #cats{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;margin:10px 0 2px;padding:3px;border-radius:14px;background:rgba(80,60,45,.09)}
-  #cats button{padding:7px 0;border-radius:11px;font-size:12px;color:var(--sub)}
-  #cats .on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 4px rgba(50,35,25,.16)}
-  .note{color:var(--sub);font-size:12px;line-height:1.6;margin:10px 0}
-  #looks{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-  #looks button{display:block;text-align:left;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#80604412}
-  #looks b{display:block;font-size:13px;font-weight:600}#looks span{display:block;font-size:11px;line-height:1.45;color:var(--sub);margin-top:3px}
-  #looks .on{background:var(--on);color:#fff}#looks .on span{color:#fffc}
-  #tag{position:fixed;left:0;top:0;padding:5px 12px;border-radius:999px;background:#30271fe0;color:#fff;font-size:12px;pointer-events:none;opacity:0;transition:opacity .25s;will-change:transform}
   #tip,#result{color:var(--sub);font-size:12px;line-height:1.55;margin:9px 0}
   #result{color:var(--on);font-weight:600}
   #challenge{flex:1.5}
   #game{position:fixed;top:24px;left:calc(50% - 154px);transform:translateX(-50%);border-radius:24px;background:#30271ff0;color:white;font-size:14px;padding:11px 20px;white-space:nowrap;pointer-events:none}
   #game b{color:#ffcb90;margin-right:14px}
-  @media (min-width:721px){body:has(#panel:not(.folded)) #views{left:calc(50% - 154px)}}
-  @media (min-width:721px) and (max-width:1240px){#hint{bottom:88px}#views button{padding:8px 9px}}
   @media (max-width:720px){
     #game{top:62px;left:50%}
     #panel{top:auto;bottom:0;left:0;right:0;width:auto;max-height:46%;border-radius:20px 20px 0 0}
     #styles{grid-template-columns:repeat(6,minmax(0,1fr))}
-    #views{max-width:calc(100vw - 16px);overflow-x:auto;scrollbar-width:none}
     #views{bottom:auto;top:12px}#views button{padding:7px 10px}#hint{display:none}#fps{display:none}
   }
 </style>
@@ -97,76 +85,47 @@
 <div id="loading">正在加载模型…</div>
 <div id="fps"></div>
 <div id="panel">
-  <header><h1>人物与衣橱</h1><button id="fold" type="button" aria-expanded="true">收起</button></header>
-  <nav id="cats" aria-label="分类"><button data-c="act">动作</button><button data-c="look">套装</button><button data-c="top">上装</button><button data-c="bottom">下装</button><button data-c="sock">袜子</button><button data-c="shoe">鞋子</button><button data-c="hand">手饰</button><button data-c="face">妆发</button><button data-c="feet">足部</button><button data-c="scene">场景</button></nav>
-
-  <section data-p="act">
-    <h2>全身动作<em id="poseName"></em></h2><div class="chips" id="poses"></div>
-    <h2>表情<em id="faceName"></em></h2><div class="chips" id="faces"></div>
-    <h2>手势</h2><div class="tabs" id="handSide"><button>画面左手</button><button>双手</button><button>画面右手</button></div><div class="chips" id="hands" style="margin-top:8px"></div>
-    <h2>拖动时</h2><div class="tabs" id="dragMode"><button>摆动身体</button><button>拉扯衣服</button></div>
-    <p class="note">点一下头发、脸、耳朵、脖子、肩、手臂、手心、手指、腰背、腿或脚，都有各自的反应；按住拖动可以摆姿势。</p>
-    <div class="row checks"><label><input id="gaze" type="checkbox" checked>看着鼠标</label></div>
-  </section>
-  <section data-p="look"><h2>整套搭配<em id="lookName"></em></h2><div id="looks"></div></section>
-  <section data-p="top">
-    <h2>上衣<em id="topName"></em></h2><div class="chips" id="tops"></div><div class="row"><label>颜色</label><div class="seg" id="topColors"></div></div>
-    <h2>外套<em id="coatName"></em></h2><div class="chips" id="coats"></div><div class="row" id="coatRow"><label>颜色</label><div class="seg" id="coatColors"></div></div>
-  </section>
-  <section data-p="bottom"><h2>裙装和裤装<em id="bottomName"></em></h2><div class="chips" id="bottoms"></div><div class="row"><label>颜色</label><div class="seg" id="bottomColors"></div></div></section>
-  <section data-p="sock">
-    <div class="tabs" id="wear"><button>光脚</button><button>丝袜</button></div>
-    <div id="stockPanel">
-    <h2>款式<em id="styleName"></em></h2>
-    <div id="styles"></div>
-    <div id="wordRow" class="row" hidden><label for="word">文字</label><input id="word" type="text" maxlength="18" spellcheck="false" autocomplete="off"></div>
-    <h2>颜色<em id="colorName"></em></h2>
-    <div class="seg" id="colors"></div>
-    <h2>长度</h2>
-    <div class="tabs" id="lengths"></div>
-    <div class="row" style="margin-top:14px"><label for="denier">厚度</label><input id="denier" type="range" min="5" max="120" step="1" value="20"><output id="denierV"></output></div>
-    <div class="row"><label for="gloss">光泽</label><small>哑</small><input id="gloss" type="range" min="0" max="1" step="0.01" value="0.45"><small>亮</small></div>
-    <div class="row"><label for="tight">松紧</label><small>松</small><input id="tight" type="range" min="0" max="1" step="0.01" value="0.6"><small>紧</small></div>
-    </div>
-  </section>
-  <section data-p="shoe"><h2>鞋子<em id="shoeName"></em></h2><div class="chips" id="shoeKinds"></div><div id="shoeRow" class="row"><label>颜色</label><div class="seg" id="shoes"></div></div></section>
-  <section data-p="hand">
-    <h2>手套<em id="gloveName"></em></h2><div class="chips" id="gloves"></div><div class="row" id="gloveRow"><label>颜色</label><div class="seg" id="gloveColors"></div></div>
-    <h2>戒指</h2><div class="chips" id="j-ring"></div>
-    <h2>指甲和趾甲</h2><div class="seg" id="polish"></div>
-    <div class="btns"><button id="focusHand">看手部</button></div>
-  </section>
-  <section data-p="face">
-    <h2>发型<em id="hairName"></em></h2><div class="chips" id="hairs"></div><div class="row"><label>发色</label><div class="seg" id="hairColors"></div></div>
-    <h2>妆容</h2><div class="row"><label>口红</label><div class="seg" id="lips"></div></div><div class="row"><label>瞳色</label><div class="seg" id="irises"></div></div><div class="row"><label for="blush">腮红</label><input id="blush" type="range" min="0" max="1" step="0.01" value="0.45"></div>
-    <h2>项链</h2><div class="chips" id="j-neck"></div><h2>耳饰</h2><div class="chips" id="j-ear"></div><h2>眼镜</h2><div class="chips" id="j-glasses"></div><h2>发饰</h2><div class="chips" id="j-head"></div>
-  </section>
-  <section data-p="feet">
-   <p id="feetLocked" class="note" hidden>穿高跟鞋时脚踝固定，换平底鞋或脱鞋后可以做这些动作。</p>
-   <div id="footPanel">
+  <header><h1>足部与丝袜</h1><button id="fold" type="button" aria-expanded="true">收起</button></header>
+  <div class="tabs" id="wear"><button>光脚</button><button>丝袜</button></div>
+  <h2>鞋子<em id="shoeName"></em></h2>
+  <div class="chips" id="shoeKinds"></div>
+  <div id="shoeRow" class="row"><label>颜色</label><div class="seg" id="shoes"></div></div>
+  <section id="footPanel">
     <h2>足部动作<em id="moveName"></em></h2>
     <div id="moves"></div>
     <div class="row"><label for="tempo">速度</label><input id="tempo" type="range" min="0.3" max="2" step="0.1" value="1"><output id="tempoV">1×</output></div>
     <div class="row"><label for="amount">幅度</label><input id="amount" type="range" min="0" max="100" value="80"><output id="amountV">80%</output></div>
     <div class="tabs" id="which"><button>画面左脚</button><button>双脚</button><button>画面右脚</button></div>
     <p id="tip">轻点脚趾会回弹，上下拖动可单独弯曲。拖脚背转动脚踝，按 A / D 点地。</p>
+    <div class="row"><label>甲色</label><div class="seg" id="polish"></div></div>
     <div class="btns"><button id="focusFoot">看足部</button><button id="challenge" class="main">20 秒踩点</button></div>
     <div id="result" role="status"></div>
-   </div>
+    <hr>
   </section>
-  <section data-p="scene">
-    <div class="row"><label>肤色</label><div class="seg" id="skins"></div></div>
-    <div class="row"><label>背景</label><div class="seg" id="bgs"></div></div>
-    <div class="row"><label for="wind">风力</label><input id="wind" type="range" min="0" max="8" step="0.1" value="1"></div>
-    <div class="row checks"><label><input id="sound" type="checkbox" checked>撕裂声</label><label><input id="wire" type="checkbox">解算网格</label></div>
+  <section id="stockPanel">
+  <h2>款式<em id="styleName"></em></h2>
+  <div id="styles"></div>
+  <div id="wordRow" class="row" hidden><label for="word">文字</label><input id="word" type="text" maxlength="18" spellcheck="false" autocomplete="off"></div>
+  <h2>颜色<em id="colorName"></em></h2>
+  <div class="seg" id="colors"></div>
+  <h2>长度</h2>
+  <div class="tabs" id="lengths"></div>
+  <div class="row" style="margin-top:14px"><label for="denier">厚度</label><input id="denier" type="range" min="5" max="120" step="1" value="20"><output id="denierV"></output></div>
+  <div class="row"><label for="gloss">光泽</label><small>哑</small><input id="gloss" type="range" min="0" max="1" step="0.01" value="0.45"><small>亮</small></div>
+  <div class="row"><label for="tight">松紧</label><small>松</small><input id="tight" type="range" min="0" max="1" step="0.01" value="0.6"><small>紧</small></div>
+  <hr>
   </section>
+  <div class="row"><label>短裙</label><div class="seg" id="skirts"></div></div>
+  <div class="row"><label>肤色</label><div class="seg" id="skins"></div></div>
+  <div class="row"><label>背景</label><div class="seg" id="bgs"></div></div>
+  <div class="row"><label for="wind">风力</label><input id="wind" type="range" min="0" max="8" step="0.1" value="1"></div>
+  <div class="row checks"><label><input id="sound" type="checkbox" checked>撕裂声</label><label><input id="wire" type="checkbox">解算网格</label></div>
   <div class="btns"><button id="twist" class="main" type="button">扭一下</button><button id="repair" type="button" hidden>补好</button><button id="reset" type="button">重置</button></div>
 </div>
-<div id="tag" aria-hidden="true"></div>
 <div id="game" hidden></div>
 <div id="tension"><i></i></div>
-<div id="hint">点一点人物的任何部位，或按住拖动摆姿势。<br>拖空白处旋转，滚轮推近。</div>
-<nav id="views" aria-label="视角"><button type="button" data-v="full">全身</button><button type="button" data-v="upper">上身</button><button type="button" data-v="face">脸部</button><button type="button" data-v="hand">手部</button><button type="button" data-v="side">侧面</button><button type="button" data-v="back">背面</button><button type="button" data-v="knee">膝部</button><button type="button" data-v="foot">足部</button><button type="button" data-v="macro">微距</button></nav>
+<div id="hint">按住丝袜或裙摆可以拉扯，拉过头会破。<br>滚轮推近能看清针脚。</div>
+<nav id="views" aria-label="视角"><button type="button" data-v="full">全身</button><button type="button" data-v="side">侧面</button><button type="button" data-v="back">背面</button><button type="button" data-v="knee">膝部</button><button type="button" data-v="foot">足部</button><button type="button" data-v="macro">微距</button></nav>
 <script type="module" src="./main.js"></script>
 </body>
 </html>
