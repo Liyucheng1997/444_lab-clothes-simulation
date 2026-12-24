@@ -1,0 +1,6 @@
+The body and hands in body.bin.gz, the garments in outfit.bin.gz (cut on the body surface) and skin_hand.webp are derived from assets of the MakeHuman community:
+
+- MPFB2 (https://github.com/makehumancommunity/mpfb2): base mesh hm08, targets, default rig and weights - CC0 1.0
+- MakeHuman system assets: skin "young_caucasian_female" - CC0 1.0
+
+No MakeHuman / MPFB program code is included. CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/

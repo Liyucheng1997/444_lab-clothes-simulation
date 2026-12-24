@@ -5,18 +5,18 @@ import * as THREE from 'three';
 export const SKIRTS = [['藏青', '#1c2334', 0x161c2a, 0x7d8db5], ['炭灰', '#2d2e33', 0x232428, 0x9a9ca6], ['红格', '#7c1f2b', 0x5a1620, 0xd99aa2],
   ['驼色', '#a07a50', 0x7d5c3a, 0xe2c39a], ['黑色', '#131316', 0x0f0f12, 0x6b6d78], ['米白', '#d9d2c4', 0xc4bcad, 0xffffff]];
 
-export function createSkirt({ sdf, sdfGrad, computeNormals, scene, bodyGroup }) {
+export function createSkirt({ sdf, sdfGrad, computeNormals, scene, bodyGroup, len = 0.292, rows = 34, sub = 10 }) {
 const SK = (() => {
-  const NP = 30, SEG = 6, ROWS = 34, cols = NP * SEG, n = cols * (ROWS + 1), YTOP = 1.030, LEN = 0.292;
+  const NP = 30, SEG = 6, ROWS = rows, cols = NP * SEG, n = cols * (ROWS + 1), YTOP = 1.030, LEN = len, SHORT = len / 0.292;
   const rest = new Float32Array(n * 3), uv = new Float32Array(n * 2), fold = new Float32Array(n), mem = new Float32Array(n), hem = new Float32Array(n);
   for (let r = 0; r <= ROWS; r++) {
     const vv = r / ROWS, flare = Math.pow(vv, 0.62);
-    const rx = 0.152 + 0.11 * flare, ry = 0.106 + 0.119 * flare, depth = 0.0015 + 0.019 * Math.pow(vv, 0.8);
+    const rx = 0.1335 + 0.1285 * flare * (1 + .10 * (SHORT - 1)), ry = 0.0935 + 0.1315 * flare * (1 + .10 * (SHORT - 1)), depth = 0.0015 + 0.019 * Math.pow(vv, 0.8);
     for (let k = 0; k < cols; k++) {
       const th = 2 * Math.PI * k / cols, saw = (k % SEG) / (SEG - 1), c = Math.cos(th), s = Math.sin(th);
       let nx = c / rx, nz = -s / ry; const nl = Math.hypot(nx, nz); nx /= nl; nz /= nl;
       const i = r * cols + k, o = depth * (saw - 0.5);
-      rest[i * 3] = rx * c + nx * o; rest[i * 3 + 1] = YTOP - LEN * vv; rest[i * 3 + 2] = -(ry * s + 0.004) + nz * o;
+      rest[i * 3] = rx * c + nx * o; rest[i * 3 + 1] = YTOP - LEN * vv; rest[i * 3 + 2] = -(ry * s - 0.008 * (1 - vv)) + nz * o;
       uv[i * 2] = k / cols; uv[i * 2 + 1] = 1 - vv;
       fold[i] = saw; mem[i] = 5 + 26 * (1 - vv) * (1 - vv); hem[i] = Math.pow(vv, 1.3);
     }
@@ -40,9 +40,9 @@ const SK = (() => {
 })();
 
 const wind = { strength: 0, t: 0 }, gust = new Float32Array(SK.n);
-function stepSkirt(dt, grab, ang, cone, shove) {                            // shove：骨盆移动时裙子因惯性落后的速度增量
+function stepSkirt(dt, grab, ang, cone, shove, balls) {                            // shove：骨盆移动时裙子因惯性落后的速度增量
   const { n, x, p, v, nrm, rest, pinned, grabbed, C, c0, c1, cL, cS, mem, hem, calm } = SK;
-  const SUB = 10, h = dt / SUB, ca = Math.cos(ang), sa = Math.sin(ang), SM = 0.007, W = wind.strength;
+  const SUB = sub, h = dt / SUB, ca = Math.cos(ang), sa = Math.sin(ang), SM = 0.007, W = wind.strength;
   wind.t += dt;
   if (shove) for (let i = 0; i < n; i++) if (!pinned[i]) for (let k = 0; k < 3; k++) v[i * 3 + k] -= shove[k];
   // 阵风：风的前沿沿风向依次扫过各个褶子，所以裙摆是一波一波地动，而不是整体平移
@@ -109,6 +109,10 @@ function stepSkirt(dt, grab, ang, cone, shove) {                            // s
           if (rl < rad) { const k = (rad - rl) / rl * 0.2; x[j] += rx * k; x[j + 1] += ry * k; x[j + 2] += rz * k; }
         }
       }
+      if (balls) for (const b of balls) {                              // 手和前臂碰到裙摆
+        const qy = x[j + 1] - b.y; if (qy > b.r || qy < -b.r) continue; const qx = x[j] - b.x, qz = x[j + 2] - b.z, q2 = qx * qx + qy * qy + qz * qz; if (q2 >= b.r * b.r || q2 < 1e-9) continue;
+        const k = (b.r / Math.sqrt(q2) - 1) * 0.5; x[j] += qx * k; x[j + 1] += qy * k; x[j + 2] += qz * k;
+      }
       if (x[j + 1] < 0.004) x[j + 1] = 0.004;
       v[j] = (x[j] - p[j]) / h * 0.9995; v[j + 1] = (x[j + 1] - p[j + 1]) / h * 0.9995; v[j + 2] = (x[j + 2] - p[j + 2]) / h * 0.9995;
     }
@@ -170,14 +174,11 @@ skMesh.frustumCulled = false; skMesh.castShadow = skMesh.receiveShadow = true; s
 computeNormals(SK.idx, SK.x, SK.nrm, null, null, null);
 const beltMat = new THREE.MeshPhysicalMaterial({ color: SKIRTS[0][2], roughness: 0.9, sheen: 0.6, sheenColor: SKIRTS[0][3], sheenRoughness: 0.5, side: THREE.DoubleSide });
 { // 腰带
-  const pts = []; for (let k = 0; k <= 96; k++) { const th = 2 * Math.PI * k / 96; pts.push(new THREE.Vector3(0.156 * Math.cos(th), 0, -(0.110 * Math.sin(th) + 0.004))); }
+  const pts = []; for (let k = 0; k <= 96; k++) { const th = 2 * Math.PI * k / 96; pts.push(new THREE.Vector3(0.1375 * Math.cos(th), 0, -(0.0975 * Math.sin(th) - 0.008))); }
   const g = new THREE.BufferGeometry(), pos = [], ind = [];
   pts.forEach((q, k) => { pos.push(q.x, 1.043, q.z, q.x * 1.012, 1.007, q.z * 1.012); if (k < 96) ind.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 2, k * 2 + 1, k * 2 + 3); });
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ind); g.computeVertexNormals();
-  const belt = new THREE.Mesh(g, beltMat); belt.castShadow = true; bodyGroup.add(belt);
-  // 上衣下摆：盖住腰部以上的截面
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.115, 64, 1, false), new THREE.MeshPhysicalMaterial({ color: 0xe6e1d8, roughness: 0.95, sheen: 0.5, sheenColor: 0xffffff }));
-  top.scale.set(0.150, 1, 0.105); top.position.set(0, 1.090, -0.004); top.castShadow = true; bodyGroup.add(top);
+  const belt = new THREE.Mesh(g, beltMat); belt.castShadow = true; bodyGroup.add(belt); belt.name = 'belt'; skMesh.userData.belt = belt;
 }
 function setSkirt(style) { paintSkirt(style); skTex.needsUpdate = true; skMat.sheenColor.setHex(SKIRTS[style][3]); beltMat.color.setHex(SKIRTS[style][2]); beltMat.sheenColor.setHex(SKIRTS[style][3]); }
 return { SK, wind, stepSkirt, setSkirt, skMesh, skGeo };
