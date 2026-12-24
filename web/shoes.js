@@ -16,7 +16,7 @@ export const SHOES = {
   slide: { name: '凉拖', flex: .95, lag: .42, colors: [['黑', 0x1a1b1d, 0x1a1b1d, 0x222326], ['白', 0xece9e3, 0xece9e3, 0xf0ede7], ['奶咖', 0xb79a7e, 0xb79a7e, 0xc7ad92], ['雾粉', 0xdba9a6, 0xdba9a6, 0xe6bcb8], ['灰蓝', 0x7e93a8, 0x7e93a8, 0x91a5b8]] },
   fluffy: { name: '毛绒拖鞋', flex: .95, lag: .40, fur: 13, colors: [['奶油', 0xf1e4d2, 0xe9d8c2, 0xd9c3a8], ['樱粉', 0xf0bfc2, 0xf3ccce, 0xe5b0b2], ['浅灰', 0xc9c8cb, 0xd4d3d6, 0xb0afb3], ['巧克力', 0x6b4632, 0x7d5640, 0x5a3b2a], ['黑', 0x2a292c, 0x37363a, 0x222124]] },
 };
-SHOES.canvasMule.colors = SHOES.canvas.colors; SHOES.bootMule.colors = SHOES.boot.colors;
+SHOES.canvasMule.colors = SHOES.canvas.colors; SHOES.bootMule.colors = SHOES.boot.colors.map((c, i) => [...c, [0x8c1f26, 0x2f2f33, 0x4b5566, 0x7f9488, 0x40271c][i]]);       // 最后一个：鞋口织带和后跟提扣
 
 const NOISE = `
 float h2(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -34,6 +34,11 @@ float ply(float d, float thick, inout vec3 col, vec3 c){ float a = over(d); hgt 
 void stitch(float d, float run, inout vec3 col, vec3 thread, float w){ float v = smoothstep(.9, .25, aaW(d)), l = smoothstep(w, w * .35, abs(d)), t = smoothstep(.08, .2, abs(fract(run / 2.7) - .5) * 1. ); t = smoothstep(.12, .26, .5 - abs(fract(run / 2.7) - .5)); hgt += (.20 * l * t - .22 * smoothstep(.8, .1, abs(d))) * v; col = mix(col, thread, l * t * mix(.45, .95, v)); }
 float leather(vec3 p){ float a = n3(p * 1.7), b = n3(p * 4.1); return .055 * a + .03 * b; }
 float L[8]; float run;
+float seg(vec2 p, vec2 a, vec2 b){ p -= a; b -= a; return length(p - b * clamp(dot(p, b) / dot(b, b), 0., 1.)); }
+/** 皮标上的压印字 WOOL，返回到笔画的距离（毫米） */
+float word(vec2 p){ float d = 9.; vec2 q = p + vec2(7.4, 0.); d = min(d, min(min(seg(q, vec2(-2.2, 2.6), vec2(-1.1, -2.6)), seg(q, vec2(-1.1, -2.6), vec2(0., 1.4))), min(seg(q, vec2(0., 1.4), vec2(1.1, -2.6)), seg(q, vec2(1.1, -2.6), vec2(2.2, 2.6)))));
+  for (int i = 0; i < 2; i++) { q = p + vec2(2.4 - float(i) * 5.2, 0.); d = min(d, abs(length(q * vec2(1.22, 1.)) - 2.6)); }
+  q = p - vec2(7.2, 0.); return min(d, min(seg(q, vec2(-1.2, 2.6), vec2(-1.2, -2.6)), seg(q, vec2(-1.2, -2.6), vec2(1.5, -2.6)))); }
 `;
 // 每种材料一段：读 P / T / NN / L（烘好的画线距离），写 col、hgt（毫米）、rgh、occ
 const DESIGN = {
@@ -46,6 +51,7 @@ const DESIGN = {
     { float d = L[3]; hgt += .5 * smoothstep(-.3, .4, d); stitch(d - 1.2, P.y, col, thread, .30); }
     { float d = L[4]; hgt += .35 * smoothstep(3.6, 3.0, d); stitch(d - 3.9, T.x, col, thread, .30); }                                                    // 鞋口包边
     { float c = L[0], a = over(c); hgt = mix(hgt, 1.0 * smoothstep(-.2, 1.2, c), a); col = mix(col, soleC * (.97 + .04 * n3(P * .5)), a); rgh = mix(rgh, .46, a); float pip = band(c + .3, .85); col = mix(col, uAccent, pip); hgt += .35 * pip; occ *= 1. - .25 * smoothstep(-2.5, -.9, c) * (1. - a); }
+    occ *= 1. + min(L[6] + .1, 0.) / 12.;                                                                                                               // 踩塌的后帮：褶子里和贴脚处压暗
     if (L[2] > 0. && L[0] < -2.) discard;`,
   leather: `
     vec3 col = mainC, th = mix(mainC * 1.06, mainC * .8, .5); run = T.x + T.y; rgh = .50; float grain = leather(P); vec3 suede = secC * (1. + .20 * (n3(P * vec3(.3, .2, .3)) - .5) + .12 * (n3(P * 2.8) - .5));
@@ -74,8 +80,18 @@ const DESIGN = {
     if (uKind == 5) { if (L[1] > -4.) PIPE(L[1]) if (L[1] > 1.6) PIPE(L[0]) if (L[1] < -1.5) { hgt += .6 * smoothstep(-.4, .5, L[2]); occ *= 1. - .22 * smoothstep(-1.6, 0., L[2]) * step(L[2], 0.); stitch(L[2] - 1.4, run, col, thread, .3); }
       float b = L[3]; float t = over(8.5 - b); col = mix(col, uAccent * (1. + .2 * nap), t); hgt += .7 * smoothstep(9., 8., b); stitch(b - 7.3, T.x, col, thread, .3); }
     else { float b = L[1], braid = over(11.5 - b); if (braid < 1.) PIPE(-(L[0] - 2.))                                                                    // 中缝滚边
-      if (braid > 0.) { vec3 q = mix(mainC * .16, vec3(.035, .03, .03), .6); float u = atan(L[3], L[2]) / 3.14159; float zig = abs(fract(u) - .5) * 2., m = (b - 5.7) / 3.4; float a1 = smoothstep(.34, .18, abs(m - (zig * 2. - 1.))), a2 = smoothstep(.34, .18, abs(m + (zig * 2. - 1.))); float dia = smoothstep(.42, .28, abs(m) + abs(fract(u + .0) - .5) * 1.4), tw = .72 + .5 * abs(fract(T.x * .9 + b * .7) - .5) * 2.;
-        a1 *= smoothstep(1.5, 5., abs(L[0] - 2.)); a2 *= smoothstep(1.5, 5., abs(L[0] - 2.)); q = mix(q, secC * tw, a1); q = mix(q, mix(mainC * 1.35, vec3(.75, .42, .2), .35) * tw, a2 * (1. - a1)); hgt += (.55 * max(a1, a2) + .25) * braid; float ed = smoothstep(1.0, .5, abs(b - 1.1)) + smoothstep(1.0, .5, abs(b - 10.4)); q = mix(q, secC * .9 * tw, clamp(ed, 0., 1.) * smoothstep(.1, .3, .5 - abs(fract(T.x / 2.6) - .5))); col = mix(col, q, braid); occ *= 1. - .3 * smoothstep(13.5, 11.5, b) * (1. - braid); } }`,
+      if (braid > 0.) {                                                                                                                                 // 鞋口织带：深底上两道锯齿线，上下两条锁边
+        float u = atan(L[3], L[2]) / 3.14159, zig = abs(fract(u) - .5) * 4. - 1., m = (b - 5.8) / 3.0, w = aaW(m), rib = .5 + .5 * sin(b * 5.2); vec3 q = uTrim * (.86 + .2 * rib), cr = vec3(.86, .80, .68);
+        float a1 = smoothstep(.42 + w, .42 - w, abs(m - zig * .62 + .34)), a2 = smoothstep(.20 + w, .20 - w, abs(m - zig * .62 - .52)), tw = .80 + .26 * smoothstep(.1, .5, abs(fract(u * 9.) - .5));
+        q = mix(q, mix(uTrim * .45, cr, .35) * tw, a2); q = mix(q, cr * tw, a1); hgt += (.45 * max(a1, a2) + .12 * rib + .35) * braid;
+        float e = min(abs(b - 1.0), abs(b - 10.6)), ed = smoothstep(.95, .6, e); q = mix(q, mix(uTrim * .5, cr, .55) * (.7 + .4 * smoothstep(.12, .4, abs(fract(u * 5. + b * .35) - .5))), ed); hgt += .5 * ed * braid;
+        col = mix(col, q, braid); occ *= 1. - .3 * smoothstep(13.5, 11.5, b) * (1. - braid); } }
+    if (uKind == 5 && P.z < -20.) {                                                                                                                     // 后跟皮标：缝上去的一小块，压印
+      vec2 g = vec2(-P.x * uSide, P.y - 27.); vec2 e = vec2(12.5, 7.6) - abs(g); float d = min(min(e.x, e.y), (e.x + e.y - 1.6) * .7071); vec3 tan_ = mix(vec3(.62, .43, .27), mainC, .25); float t = ply(d, .8, col, tan_ * (.94 + .12 * n3(P * .9))); rgh = mix(rgh, .62, t); stitch(d - 1.3, abs(e.x) < abs(e.y) ? g.y : g.x, col, tan_ * 1.5, .26); float w = word(g) ; hgt -= .45 * smoothstep(.75, .35, w) * t; col *= 1. - .55 * smoothstep(.75, .4, w) * t; }`,
+  // 后跟提扣：雪地靴是同料麂皮，雪地拖是织带
+  tab: `vec3 col; float e = uStrap.y - abs(T.x); if (uKind == 5) { float nap = n3(P * vec3(.35, .25, .35)) - .5; col = mainC * (1. + .25 * nap); rgh = .98; hgt += .07 * n3(P * 3.4); stitch(e - 1.4, T.y, col, mix(mainC * 1.35 + .03, vec3(.75, .6, .42), .25), .28); }
+    else { vec2 g = vec2(T.x * 1.1, T.y * .9); float h = abs(fract(g.x) - .5), v = smoothstep(.8, .3, aaW(g.x)), tw = abs(fract(g.y + h * (mod(floor(g.x), 2.) < 1. ? 1. : -1.)) - .5) * 2.; col = uTrim * (1.05 - .30 * v * (1. - tw)); hgt += .22 * tw * v - .3 * smoothstep(.3, .5, h) * v; rgh = .86; hgt += .3 * smoothstep(1.5, .9, e); }
+    { float q = min(abs(T.y - 8.), 9.); stitch(q, T.x, col, uKind == 5 ? mainC * 1.4 : uTrim * 1.5 + .02, .3); }`,
   // 洞洞鞋是带贴图的扫描模型：取贴图明暗再染色；铆钉不是绿的，单独上色
   clog: `vec3 t = texture2D(uMap, vS).rgb; float lum = dot(t, vec3(.2126, .7152, .0722)), body = smoothstep(.015, .05, t.g - t.b); vec3 col = mix(uAccent * (.75 + .25 * smoothstep(.0, .4, lum)), mainC * mix(.50, 1.05, smoothstep(.10, .50, lum)), body); rgh = mix(.38, .58, body); hgt += .03 * n3(P * 2.4);`,
   metal: `vec3 col = vec3(.78, .78, .80); rgh = .28;`,
@@ -91,9 +107,12 @@ const DESIGN = {
       if (P.z < -44. && abs(P.x) < 9. && y > -6. && y < 12.) { float b = min(9. - abs(P.x), min(y + 6., 12. - y)); col = mix(col, uAccent, over(b)); hgt += .5 * smoothstep(0., .8, b); col = mix(col, soleC, band(b - 1.6, .3)); } }`,
   eva: `vec3 col = soleC; rgh = .82; { col *= .96 + .08 * n3(P * 1.3); hgt += .05 * n3(P * 2.); hgt -= .45 * band(P.y + 7.5, .4); }`,
   wrap: `vec3 col = uAccent * (1. + .26 * (n3(P * vec3(.14, .2, .14)) - .5) + .1 * (n3(P * 3.2) - .5)); rgh = .97; hgt += .07 * n3(P * 3.2); stitch(P.y - 10.2, T.x, col, uAccent * 1.4 + .03, .3);`,
-  slide: `vec3 col = soleC; rgh = uKind == 4 ? .9 : .58; { hgt += .06 * n3(P * 2.6); hgt -= .5 * band(P.y + 5., .5) + .5 * band(P.y + 12., .5); }`,
+  slide: `vec3 col = uKind == 3 ? mainC : soleC; rgh = .80; hgt += .05 * n3(P * 2.4) + .025 * n3(P * 6.);
+    if (uKind == 3) { float on = vS.x, bed = vS.y, s = abs(T.x) / 70., m = min(P.z - 80. + 13. * s * s, 130. - 19. * s * s - P.z), v = smoothstep(.9, .35, aaW(T.x));                   // 一体发泡：鞋面一道道细棱，鞋垫有防滑点
+      float rb = smoothstep(8., 10.5, m) * smoothstep(66., 58., abs(T.x)) * smoothstep(.5, .9, on), c = (fract(T.x / 4.6) - .5) * 4.6; hgt += 1.05 * rb * v * sqrt(max(0., 1. - c * c / 4.9)); occ *= 1. - .34 * rb * v * smoothstep(1.5, 2.3, abs(c));
+      vec2 g = P.xz / 4.4; g.x += .5 * mod(floor(g.y), 2.); float dt = length(fract(g) - .5); hgt += .75 * bed * smoothstep(.36, .16, dt); occ *= 1. - .16 * bed * smoothstep(.30, .5, dt);
+      float side = (1. - bed) * (1. - on) * smoothstep(.75, .4, abs(NN.y)); hgt -= .8 * side * (band(P.y + 7., .55) + band(P.y + 19.5, .55)); occ *= 1. - .35 * side * (band(P.y + 7., .55) + band(P.y + 19.5, .55)); }`,
   bed: `vec3 col = mix(soleC, mainC, .5); rgh = .82; if (uKind == 2) { col = vec3(.80, .70, .55); hgt += .1 * n2(P.xz * 2.4); rgh = .95; } else if (uKind == 8) { col = mainC * .95; vec2 g = P.xz / 5.; g.x += .5 * mod(floor(g.y), 2.); hgt += .8 * smoothstep(.36, .14, length(fract(g) - .5)); rgh = .66; } else { vec2 g = vec2(P.x * .5 + .25 * mod(floor(P.z / 2.31), 2.) * 2., P.z / 2.31); vec2 f = fract(g) - .5; if (uKind == 3) { hgt += .55 * smoothstep(.42, .2, length(f)); col *= .9 + .12 * smoothstep(.42, .2, length(f)); } else { float w = n3(P * .5) * .6 + n3(P * 1.4) * .4; hgt += 1.6 * w; col = secC * (.72 + .5 * w); rgh = 1.; } }`,
-  strap: `vec3 col = mainC; rgh = .6; { float w = uStrap.x, e = min(T.y, w - T.y); hgt += .06 * n3(P * 2.); hgt -= .5 * band(e - 5., .5); float q = abs(T.y - w * .5) - 6.5; hgt += .8 * smoothstep(.3, -.3, q) * step(abs(T.x), 23.); float b = band(abs(T.y - w * .5) - 2.6, .9) * step(abs(T.x), 19.); hgt += .9 * b; }`,
   plush: `vec3 col = secC * .55; rgh = 1.; occ *= .7;`,
   tread: `vec3 col = soleC * .8; rgh = .8;`,
 };
@@ -112,12 +131,12 @@ export async function createShoes({ rig, stage, group, mats, feet }) {
     const a = make(parts[0]); return { uLa: v(a), uLb: v(parts[1] ? make(parts[1]) : a) };
   }
   let clogTex = null;
-  function clogMaps() {                                                        // 贴图只在第一次穿洞洞鞋时下载
+  function clogMaps() {                                                        // 洞洞鞋的贴图
     if (!clogTex) { const l = new THREE.TextureLoader(), t = (n, srgb) => { const x = l.load('data/' + n); x.flipY = false; x.anisotropy = 8; if (srgb) x.colorSpace = THREE.SRGBColorSpace; return x; }; clogTex = { uMap: v(t('clog_color.webp', true)), uBumpN: v(t('clog_normal.webp')) }; }
     return clogTex;
   }
   function uniforms(id, k) {
-    const c = colors[id] ??= { uMain: v(new THREE.Color()), uSec: v(new THREE.Color()), uSoleC: v(new THREE.Color()), uAccent: v(new THREE.Color()), ...textures(id) }, m = J.meta[id] ?? {};
+    const c = colors[id] ??= { uMain: v(new THREE.Color()), uSec: v(new THREE.Color()), uSoleC: v(new THREE.Color()), uAccent: v(new THREE.Color()), uTrim: v(new THREE.Color()), ...textures(id) }, m = J.meta[id] ?? {};
     const eye = Array.from({ length: 16 }, (_, i) => new THREE.Vector3(...(m.eyes?.[i] ?? [999, 999, 999])));
     return { ...rig.legs[k].footUniforms, ...c, ...(id === 'clog' ? clogMaps() : {}), uSide: v(rig.legs[k].s), uKind: v(KIND[id]), uEye: v(eye), uStrap: v(new THREE.Vector2(...(m.strap ?? [0, 0]).map((q) => q * 1000))),
       uBot: v(20), uBase: v(FL) };
@@ -127,14 +146,14 @@ export async function createShoes({ rig, stage, group, mats, feet }) {
     uniform float uSide, uBase; attribute vec2 aSt; varying vec3 vP, vNr; varying vec2 vT, vS;
 `;
   function material(id, mat, k) {
-    const thin = ['canvas', 'leather', 'suede'].includes(mat), shiny = { leather: .75, cup: .7, gum: .6, foxing: .65, clog: .6, metal: 1, slide: .7, strap: .7 }[mat] ?? .25;
+    const thin = ['canvas', 'leather', 'suede'].includes(mat), shiny = { leather: .75, cup: .7, gum: .6, foxing: .65, clog: .6, metal: 1, slide: .45 }[mat] ?? .25;
     const m = new THREE.MeshPhysicalMaterial({ roughness: 1, metalness: mat === 'metal' ? .9 : 0, side: thin ? THREE.DoubleSide : THREE.FrontSide, envMapIntensity: .8, specularIntensity: shiny });
-    if (mat === 'suede' || mat === 'wrap') { Object.assign(m, { sheen: .55, sheenRoughness: .55 }); m.sheenColor.setHex(0xa08a78); }
+    if (mat === 'suede' || mat === 'wrap' || mat === 'tab') { Object.assign(m, { sheen: .55, sheenRoughness: .55 }); m.sheenColor.setHex(0xa08a78); }
     const u = uniforms(id, k), baked = BAKED.includes(mat) && !!u.uLa;
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, u);
       s.vertexShader = VERT + s.vertexShader.replace('#include <beginnormal_vertex>', 'poseInit(); vec3 objectNormal = poseDir(normal); vP = vec3(position.x * uSide, position.y - uBase, position.z) * 1000.; vNr = vec3(normal.x * uSide, normal.yz); vT = uv * 1000.; vS = aSt;').replace('#include <begin_vertex>', 'vec3 transformed = posePoint(position);');
-      s.fragmentShader = `uniform vec3 uMain, uSec, uSoleC, uAccent, uEye[16]; uniform sampler2D uLa, uLb, uMap, uBumpN; uniform vec2 uStrap; uniform float uBot; uniform int uKind; varying vec3 vP, vNr; varying vec2 vT, vS;\n${NOISE}\n` + s.fragmentShader
+      s.fragmentShader = `uniform vec3 uMain, uSec, uSoleC, uAccent, uTrim, uEye[16]; uniform sampler2D uLa, uLb, uMap, uBumpN; uniform vec2 uStrap; uniform float uBot, uSide; uniform int uKind; varying vec3 vP, vNr; varying vec2 vT, vS;\n${NOISE}\n` + s.fragmentShader
         .replace('#include <color_fragment>', `mainC = uMain; secC = uSec; soleC = uSoleC; hgt = 0.; rgh = .8; occ = 1.; P = vP; NN = normalize(vNr); T = vT;\n${baked ? 'vec4 qa = texture2D(uLa, vS) * 24. - 12., qb = texture2D(uLb, vS) * 24. - 12.; for (int i = 0; i < 4; i++) { L[i] = qa[i]; L[i + 4] = qb[i]; }' : ''}\n${DESIGN[mat]}\n occ *= mix(.55, 1., smoothstep(-uBot - 2., 16., P.y)); diffuseColor.rgb = col * occ;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rgh;')
         .replace('#include <normal_fragment_maps>', `${mat === 'clog' ? 'vec3 mn = texture2D(uBumpN, vS).xyz * 2. - 1.; { vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vS), s1 = dFdy(vS); vec3 a1 = cross(q1, normal), a0 = cross(normal, q0), tt = a1 * s0.x + a0 * s1.x, bb = a1 * s0.y + a0 * s1.y; float dd = max(dot(tt, tt), dot(bb, bb)), sc = dd < 1e-24 ? 0. : inversesqrt(dd); mn.xy *= 1. - smoothstep(-46., -52., P.z) * smoothstep(36., 40., P.y) * smoothstep(36., 30., abs(P.x - 5.)); normal = normalize(tt * (mn.x * sc) + bb * (mn.y * sc) + normal * max(mn.z, .2)); }' : ''}{ vec3 pv = -vViewPosition, dx = dFdx(pv), dy = dFdy(pv), r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1), hh = hgt * .001; vec3 gr = sign(det) * (dFdx(hh) * r1 + dFdy(hh) * r2); float lim = abs(det) * 1.3 / max(length(gr), 1e-12); if (abs(det) > 1e-20) normal = normalize(abs(det) * normal - gr * min(1., lim)); }`);
@@ -147,13 +166,14 @@ export async function createShoes({ rig, stage, group, mats, feet }) {
     const m = new THREE.MeshPhysicalMaterial({ roughness: 1, side: THREE.DoubleSide, envMapIntensity: .8, specularIntensity: .15, sheen: .6, sheenRoughness: .7 }), u = { ...uniforms(id, k), uFur: v(SHOES[id].fur / 1000) };
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, u);
-      s.vertexShader = VERT + 'attribute float aShell; uniform float uFur; varying float vF;\n' + s.vertexShader.replace('#include <beginnormal_vertex>', 'poseInit(); vec3 objectNormal = poseDir(normal); vP = vec3(position.x * uSide, position.y - uBase, position.z) * 1000.; vNr = normal; vT = uv * 1000.; vF = aShell;')
-        .replace('#include <begin_vertex>', `vec3 transformed = posePoint(position); { vec3 c = sin(vP * vec3(.21, .17, .19) + vec3(0., 2., 4.)) + .6 * sin(vP.zxy * .47); vec3 d = normalize(objectNormal + .42 * aShell * (c * .5 + vec3(0., -.75, 0.))); transformed += d * uFur * aShell; transformed.y = max(transformed.y, uFloorY + .0008); }`);
-      s.fragmentShader = `uniform vec3 uMain, uSec, uSoleC, uAccent, uEye[16]; uniform int uKind; varying vec3 vP, vNr; varying vec2 vT; varying float vF;\n${NOISE}\n` + s.fragmentShader
-        .replace('#include <color_fragment>', `vec3 fc = uKind == 4 ? uMain : uSec; vec2 g = vT * 1.45 + vF * 1.3 * (vec2(n2(vT * .30), n2(vT * .30 + 7.)) - .5) * 2.4 + vF * vF * (vec2(n2(vT * .9 + 3.), n2(vT * .9 + 11.)) - .5) * 1.6;
-          vec2 c = floor(g), f = fract(g) - .5 - (vec2(h2(c), h2(c + 9.)) - .5) * .5; float len = .45 + .55 * h2(c + 31.), clump = n2(vT * .22 + 5.); len *= .72 + .42 * clump;
-          float rad = .47 * sqrt(max(0., 1. - vF / len)), px = max(fwidth(g.x), fwidth(g.y)); if (vF > .02 && (vF > len || length(f) > mix(rad, .5 * step(.42 * vF, rad), smoothstep(.7, 1.8, px)))) discard;
-          diffuseColor.rgb = fc * mix(.42, 1.08, pow(vF, .7)) * (.86 + .28 * h2(c + 3.)) * (.9 + .2 * clump);`);
+      s.vertexShader = VERT + 'attribute float aShell; uniform float uFur; varying float vF, vLen;\n' + s.vertexShader.replace('#include <beginnormal_vertex>', 'poseInit(); vec3 objectNormal = poseDir(normal); vP = vec3(position.x * uSide, position.y - uBase, position.z) * 1000.; vNr = normal; vT = uv * 1000.; vF = aShell; vLen = aSt.x;')
+        .replace('#include <begin_vertex>', `vec3 transformed = posePoint(position); { vec3 c = sin(vP * vec3(.21, .17, .19) + vec3(0., 2., 4.)) + .6 * sin(vP.zxy * .47); vec3 d = normalize(objectNormal + .42 * aShell * (c * .5 + vec3(0., -.75, 0.))); transformed += d * uFur * aShell * aSt.x; transformed.y = max(transformed.y, uFloorY + .0008); }`);
+      s.fragmentShader = `uniform vec3 uMain, uSec, uSoleC, uAccent, uTrim, uEye[16]; uniform int uKind; varying vec3 vP, vNr; varying vec2 vT; varying float vF, vLen;\n${NOISE}\n` + s.fragmentShader
+        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal; float faceDirection = 1.;')                      // 毛尖背对镜头时不翻法线，否则边缘会出黑点
+        .replace('#include <color_fragment>', `vec3 fc = uKind == 4 ? uMain : uSec; vec2 q = vT + vLen * vF * 5. * (vec2(n2(vT * .16), n2(vT * .16 + 7.)) - .5); vec2 g = q * 1.7 + vLen * vF * 2.6 * (vec2(n2(q * .42 + 3.), n2(q * .42 + 11.)) - .5) + vLen * .5 * vec2(sin(vF * 7. + 6. * n2(q * .5)), cos(vF * 7. + 6. * n2(q * .5 + 9.)));      // 羊羔绒：一撮一撮往里卷
+          vec2 c = floor(g), f = fract(g) - .5 - (vec2(h2(c), h2(c + 9.)) - .5) * .5; float clump = n2(q * .34 + 5.) * .65 + n2(q * .75 + 2.) * .35, len = (.80 + .20 * h2(c + 31.)) * (.62 + .46 * clump);
+          float rad = .56 * pow(max(0., 1. - vF / len), .38), px = max(fwidth(g.x), fwidth(g.y)); if (vF > .02 && (vF > len || length(f) > mix(rad, .5 * step(.42 * vF, rad), smoothstep(.7, 1.8, px)))) discard;
+          float dp = clamp(vF / (.62 + .46 * clump), 0., 1.); diffuseColor.rgb = pow(fc, vec3(1.6 - .6 * dp)) * mix(.34, 1.10, dp) * (.93 + .14 * h2(c + 3.)) * (.82 + .30 * clump);`);
     };
     m.customProgramCacheKey = () => 'shoe-fur'; return m;
   }
@@ -176,8 +196,9 @@ export async function createShoes({ rig, stage, group, mats, feet }) {
   }
   // 藏在鞋里的皮肤和袜面不画
   for (const f of feet) for (const [mesh, key] of [[f.mesh, 'skin'], [f.fabric, 'hose']]) f.hide = { ...(f.hide ?? {}), [key]: { mesh, map: J.hide[key] } };
-  let current = null;
+  let current = null; setTimeout(clogMaps, 1200);                              // 趁空闲先把洞洞鞋的贴图取来，第一次换上时不会闪
   return {
+    holes: J.meta.clog.holes,
     show(id) {
       if (current) for (const g of sets[current].groups) g.visible = false;
       current = J.shoes[id] ? id : null;
@@ -185,8 +206,8 @@ export async function createShoes({ rig, stage, group, mats, feet }) {
       for (const f of feet) for (const { mesh, map } of Object.values(f.hide)) { const a = mesh.geometry.attributes.aHide; if (current) a.array.set(get(map[id])); else a.array.fill(0); a.needsUpdate = true; }
       rig.wearShoe(current ? { ...SHOES[id], data: sets[id].contact, mtp: J.mtp } : null);
     },
-    color(id, [, a, b = a, c = b, d = b]) {
-      uniforms(id, 0); const q = colors[id]; q.uMain.value.setHex(a); q.uSec.value.setHex(b); q.uSoleC.value.setHex(c); q.uAccent.value.setHex(d);
+    color(id, [, a, b = a, c = b, d = b, e = d]) {
+      uniforms(id, 0); const q = colors[id]; q.uMain.value.setHex(a); q.uSec.value.setHex(b); q.uSoleC.value.setHex(c); q.uAccent.value.setHex(d); q.uTrim.value.setHex(e);
     },
   };
 }

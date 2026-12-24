@@ -65,6 +65,12 @@
   #moves button:nth-child(2){grid-row:1;grid-column:1/3}
   #moves button:first-child{grid-row:1;grid-column:3}
   #moves .on,.chips .on,#challenge.on{background:var(--on);color:white}
+  .pin-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .pin-grid button{padding:4px 2px 6px;border-radius:12px;border:1px solid var(--line);background:#80604412;font-size:11px;color:var(--sub);cursor:grab;touch-action:none}
+  .pin-grid img{display:block;width:100%;aspect-ratio:1;pointer-events:none}
+  .pin-grid .on{border-color:var(--on);box-shadow:inset 0 0 0 1px var(--on);color:var(--ink);font-weight:600}
+  .pin-ghost{position:fixed;left:0;top:0;width:76px;height:76px;pointer-events:none;z-index:20;filter:drop-shadow(0 6px 8px rgba(50,35,25,.3))}
+  .note{color:var(--sub);font-size:12px;line-height:1.55;margin:9px 0}
   #tip,#result{color:var(--sub);font-size:12px;line-height:1.55;margin:9px 0}
   #result{color:var(--on);font-weight:600}
   #challenge{flex:1.5}
@@ -73,7 +79,7 @@
   @media (max-width:720px){
     #game{top:62px;left:50%}
     #panel{top:auto;bottom:0;left:0;right:0;width:auto;max-height:46%;border-radius:20px 20px 0 0}
-    #styles{grid-template-columns:repeat(6,minmax(0,1fr))}
+    #styles{grid-template-columns:repeat(6,minmax(0,1fr))}.pin-grid{grid-template-columns:repeat(6,1fr)}
     #views{bottom:auto;top:12px}#views button{padding:7px 10px}#hint{display:none}#fps{display:none}
   }
 </style>
@@ -90,6 +96,13 @@
   <h2>鞋子<em id="shoeName"></em></h2>
   <div class="chips" id="shoeKinds"></div>
   <div id="shoeRow" class="row"><label>颜色</label><div class="seg" id="shoes"></div></div>
+  <section id="pinPanel" hidden>
+    <h2>装饰扣<em></em></h2>
+    <div class="pin-grid"></div>
+    <div class="row"><label>配色</label><div class="seg pin-pals"></div></div>
+    <p class="note">拖到鞋孔上松手就插好。再拖可以换孔，拖离鞋子就拿掉。</p>
+    <div class="btns"><button type="button" class="pin-random">随机装一双</button><button type="button" class="pin-clear">全部拿掉</button></div>
+  </section>
   <section id="footPanel">
     <h2>足部动作<em id="moveName"></em></h2>
     <div id="moves"></div>

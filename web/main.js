@@ -10,6 +10,7 @@ import { createRig } from './rig.js';
 import { createMotion } from './motion.js';
 import { createTears } from './tear.js';
 import { createShoes, SHOES } from './shoes.js';
+import { createPins } from './pins.js';
 
 const $ = (id) => document.getElementById(id);
 const [meta, rigData] = await Promise.all(['meta', 'rig'].map(async (n) => (await fetch('data/' + n + '.json')).json()));
@@ -144,6 +145,7 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
   flight = null; if (ev.button !== 0) return;
   setRay(ev);
   if (grab || footGrab) return;
+  if (pins.down(ev)) return;
   if (wear) posePicks();
   const hit = ray.intersectObjects(wear ? [...picks, skMesh] : [skMesh], false)[0];
   if (motion.down(ray, ev, hit?.distance ?? Infinity)) {
@@ -286,6 +288,7 @@ swatches($('skins'), SKINS, (c) => css(c[1]), ([, h]) => { U.uSkin.value.setHex(
 swatches($('polish'), [['原色', null], ['玫瑰', 0xbb5863], ['红棕', 0x7d1d26], ['奶白', 0xfff0df], ['墨蓝', 0x172135], ['松绿', 0x266962]],
   c => c[1] && css(c[1]), ([, h]) => { U.uPaint.value = h ? 1 : 0; if (h) U.uPolish.value.setHex(h); });
 const flats = await createShoes({ rig, stage, group: bodyGroup, mats, feet });
+const pins = createPins({ rig, holes: flats.holes, group: bodyGroup, camera, dom: renderer.domElement, panel: $('pinPanel'), busy: (on) => { controls.enabled = !on; $('hint').classList.add('gone'); } });
 const shoePick = {};
 function shoeColors() {                                                          // 每种鞋各自记住选过的颜色
   $('shoes').replaceChildren(); $('shoeRow').hidden = shoe === 'none'; $('shoeName').textContent = SHOES[shoe]?.name ?? '不穿鞋'; if (shoe === 'none') return;
@@ -321,7 +324,7 @@ $('repair').onclick = () => { tears.repair(); $('repair').hidden = true; };
 function dress(legwear, kind) {
   const was = heels, first = !shoePick.ready; release(); wear = legwear; shoe = kind; heels = kind === 'heels';
   const reframe = was !== heels && controls.target.y < .15;
-  U.uWear.value = wear; U.uShoe.value = +heels; shoes.visible = heels; flats.show(kind); shoeColors();
+  U.uWear.value = wear; U.uShoe.value = +heels; shoes.visible = heels; flats.show(kind); pins.show(kind === 'clog'); shoeColors();
   $('footPanel').hidden = heels; $('stockPanel').hidden = !wear;
   Array.from($('wear').children).forEach((b, i) => { b.classList.toggle('on', wear === i); b.setAttribute('aria-pressed', String(wear === i)); });
   Array.from($('shoeKinds').children).forEach((b) => { const on = b.dataset.id === shoe; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -384,7 +387,7 @@ function layout() {                                                             
   camera.setViewOffset(innerWidth, innerHeight, shift[0], shift[1], innerWidth, innerHeight);
 }
 function tick(real) {
-  motion.step(real); followPelvis(real);
+  motion.step(real); pins.update(); followPelvis(real);
   const dt = 1 / 60; acc = Math.min(acc + real, dt * 2); time += real;
   while (acc >= dt) {
     acc -= dt;
@@ -423,5 +426,5 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-window.__sim = { dress,  legs, feet, motion, rig,  SK, U, camera, controls, bodyGroup, tears, tick, fly, setStyle, STYLES, state, stage, grabState: () => grab };
+window.__sim = { dress,  legs, feet, motion, rig,  SK, U, camera, controls, bodyGroup, tears, tick, pins, fly, setStyle, STYLES, state, stage, grabState: () => grab };
 frame();

@@ -68,7 +68,7 @@ class Upper:
     def coords(self):
         """每个点的画线坐标：rd 离中线的弧长（带左右号），te 离鞋口边的弧长，z、y、x"""
         S = self.S; a = np.linalg.norm(np.diff(S, axis=0), axis=-1); top = np.concatenate([a[::-1].cumsum(0)[::-1], np.zeros((1, COL))]); side = np.where(np.arange(COL) < COL / 2, -1., 1.); f = self.front
-        rd = top + np.abs(S[-1, :, 0] - self.cx(S[-1, :, 2])) * (self.k < self.start + .03); te = cKDTree(S[-1][self.k <= self.start + .004]).query(S.reshape(-1, 3))[0].reshape(rd.shape); return dict(u=np.broadcast_to(self.arc, rd.shape), x=S[..., 0], y=S[..., 1], z=S[..., 2], rd=rd, te=te, side=np.broadcast_to(side, rd.shape), S=S)
+        rd = top + np.abs(S[-1, :, 0] - self.cx(S[-1, :, 2])) * (self.k < self.start + .03); e = np.nonzero(self.k <= self.start + .004)[0]; e = np.r_[e[e >= COL / 2], e[e < COL / 2]]; e = S[-1][np.r_[e, e[:1]]] if len(e) == COL else S[-1][e]; t = np.arange(len(e)); e = np.stack([np.interp(np.linspace(0, len(e) - 1, len(e) * 12), t, e[:, i]) for i in range(3)], 1); te = cKDTree(e).query(S.reshape(-1, 3))[0].reshape(rd.shape); return dict(u=np.broadcast_to(self.arc, rd.shape), x=S[..., 0], y=S[..., 1], z=S[..., 2], rd=rd, te=te, side=np.broadcast_to(side, rd.shape), S=S)
 
     def bake(self, layers, w=576, h=176, reach=12.):
         """把画线函数烘成有符号距离贴图（毫米，内正外负，±reach）。layers：函数列表，最多 8 个"""
