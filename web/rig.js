@@ -60,6 +60,7 @@ export function createRig(data) {
 
   // —— 脚趾：每根趾 跖趾、近节、远节 三个关节依次相乘，存成对偶四元数
   const q0 = Q(), q1 = Q(), rq = Q(), t0 = V(), t1 = V(), tmp = V(), tmp2 = V();
+  const THONG = [-.10, .035, .03, .025, .015];               // 人字拖的柱子夹在大脚趾和二趾之间，把脚趾撑开一点
   const hinge = V(), Ds_ = (d, a) => d.set(.5 * (t0.x * a.w + t0.y * a.z - t0.z * a.y), .5 * (t0.y * a.w + t0.z * a.x - t0.x * a.z), .5 * (t0.z * a.w + t0.x * a.y - t0.y * a.x), -.5 * (t0.x * a.x + t0.y * a.y + t0.z * a.z));
   function toes(l, p, ext) {
     const Qs = l.footUniforms.uToeQ.value, Ds = l.footUniforms.uToeD.value;
@@ -74,7 +75,7 @@ export function createRig(data) {
       q0.identity(); t0.set(0, 0, 0);
       for (let j = 0; j < 3; j++) {
         const i = 1 + t * 3 + j, pv = l.pivots[i];
-        rq.setFromAxisAngle(X, bend[j]); if (!j) rq.premultiply(q1.setFromAxisAngle(Y, l.s * (t - 1.6) * .085 * p.fan));
+        rq.setFromAxisAngle(X, bend[j]); if (!j) rq.premultiply(q1.setFromAxisAngle(Y, l.s * ((t - 1.6) * .085 * p.fan + (shoe?.thong ? THONG[t] : 0))));
         t1.copy(pv).applyQuaternion(rq).negate().add(pv).applyQuaternion(q0); t0.add(t1); q0.multiply(rq);
         const w = q0.w < 0 ? -1 : 1; Qs[i].set(q0.x * w, q0.y * w, q0.z * w, q0.w * w);
         Ds_(Ds[i], Qs[i]);

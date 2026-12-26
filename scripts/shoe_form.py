@@ -62,6 +62,25 @@ class Upper:
         N *= np.sign((N[:20] * (S - [0, 30, 60])[:20] * [1, 0, 1]).sum()); f = self.front[:, None]; c = N[-3] + N[-3][self.m]; c /= np.linalg.norm(c, axis=-1, keepdims=True) + 1e-9; N[-1] = c * f + N[-2] * (1 - f); N[-2] = N[-2] * (1 - f * .5) + N[-1] * f * .5
         return N / (np.linalg.norm(N, axis=-1, keepdims=True) + 1e-9)
 
+    def fit(self, away, gap, hug=0., near=None):
+        """合脚：鞋面离脚不到 gap 的地方撑出去；hug > 0 时鞋口附近松的地方往里收；near(P) 限定只动哪里。away(P) 返回离脚的距离和朝外的方向"""
+        up = ss(2, 9, np.arange(ROW))[:, None]; even = lambda A: gaussian_filter1d(gaussian_filter1d(A, 1.6, axis=1, mode="wrap"), 1.4, axis=0, mode="nearest")
+        for i in range(7):
+            if i == 3:                                                       # 中途抹平一次，之后再把压回去的补出来
+                for k in range(3): self.S[1:, :, k] = (self.S[1:, :, k] + gaussian_filter1d(gaussian_filter1d(self.S[..., k], 1., axis=1, mode="wrap"), .8, axis=0, mode="nearest")[1:]) / 2
+            d, v = away(self.S); m = np.maximum(even(np.clip(gap - d, 0, 6)), np.clip(gap - d, 0, 6) * .6)
+            if hug and i < 4: m = m - even(np.clip(d - gap, 0, 6) * np.exp(-(self.coords()["te"] / 11) ** 2) * (1 - self.front)) * hug
+            self.S = self.S + v * [1, .5, 1] * (m * up * (1 if near is None else near(self.S)))[..., None]
+        f = self.front[:, None] * (self.start < 1); self.S[-1] = self.S[-1] * (1 - f) + (self.S[-1] + self.S[-1][self.m]) / 2 * f; self.N = self.normals()
+
+    def cut(self, f):
+        """沿鞋口线裁开：f(P) > 0 的地方是口子。每一列从底边量到口子边，重新均匀取样；口子以前的列照旧并到鞋面中线"""
+        t = np.linspace(0, ROW - 1, 1200); D = np.stack([map_coordinates(self.S[..., k], np.meshgrid(t, np.arange(COL), indexing="ij"), order=1) for k in range(3)], -1); v = f(D); v[t < 6] = -9; hit = (v > 0).any(0); r = np.where(hit, t[np.argmax(v > 0, 0)], ROW - 1.)
+        half = np.minimum(np.arange(COL), self.m); first = half[~hit].min(); hit = half < first; r = np.where(hit, r, ROW - 1.); q = np.r_[r, r, r]; r = np.where(hit, gaussian_filter1d(q, .6)[COL: 2 * COL], r)
+        a = np.concatenate([np.zeros((1, COL)), np.linalg.norm(np.diff(D, axis=0), axis=-1).cumsum(0)]); u = np.linspace(0, 1, ROW); S = np.zeros_like(self.S)
+        for c in range(COL): e = np.interp(r[c], t, a[:, c]); S[:, c] = np.stack([np.interp(u * e, a[:, c], D[:, c, k]) for k in range(3)], 1)
+        self.S = S; self.start = (first - .5) / (COL / 2); self.front = np.where(hit, 0., 1.); self.N = self.normals()
+
     def displace(self, h):                                                   # 真正的厚度（毫米），小细节交给法线
         self.S = self.S + self.N * h[..., None]; self.N = self.normals()
 
@@ -83,7 +102,7 @@ class Upper:
 
     def find(self, z, d):
         """中线上 z 处、往侧面走 d 毫米（负为内侧）的曲面点和法线"""
-        c = self.coords(); a = np.stack([c["z"].ravel(), (c["rd"] * c["side"]).ravel()], 1); ok = np.abs(a[:, 1]) < 70; T = cKDTree(a[ok]); z, d = np.broadcast_arrays(np.asarray(z, float), np.asarray(d, float)); q = np.stack([z.ravel(), d.ravel()], 1); dist, i = T.query(q, k=8); w = 1 / (dist ** 2 + .05); w /= w.sum(1, keepdims=True)
+        c = self.coords(); a = np.stack([c["z"].ravel(), (c["rd"] * c["side"]).ravel()], 1); ok = np.abs(a[:, 1]) < 95; T = cKDTree(a[ok]); z, d = np.broadcast_arrays(np.asarray(z, float), np.asarray(d, float)); q = np.stack([z.ravel(), d.ravel()], 1); dist, i = T.query(q, k=8); w = 1 / (dist ** 2 + .05); w /= w.sum(1, keepdims=True)
         P = (self.S.reshape(-1, 3)[ok][i] * w[..., None]).sum(1); N = (self.N.reshape(-1, 3)[ok][i] * w[..., None]).sum(1); return P, N / np.linalg.norm(N, axis=1, keepdims=True)
 
 
@@ -96,6 +115,18 @@ class Boot(Upper):
             z = zb[i] + q * (zf[i] - zb[i]); x = B[:, 0] * (1 - taper * ss(18, 78, y[i]) * ss(.25, .95, q)); g = ss(62, 122, y[i]); X = 2 + side * w * np.sin(phi) ** .9; Z = (zt + zk) / 2 - (zt - zk) / 2 * np.cos(phi); S[i] = np.column_stack([x * (1 - g) + X * g, np.full(COL, y[i]), z * (1 - g) + Z * g])
         for a in (0, 2): S[1:, :, a] = gaussian_filter1d(gaussian_filter1d(S[..., a], 1.6, axis=1, mode="wrap"), 1.0, axis=0, mode="nearest")[1:]
         self.S, self.m, self.zc, self.B, self.k, self.start, self.front = S, m, 60, B, k, 2., np.zeros(COL); self.arc = np.linalg.norm(np.diff(B, axis=0, prepend=B[:1]), axis=1).cumsum(); self.N = self.normals()
+
+
+
+class LaceBoot(Boot):
+    """正面开口的靴子：q 是沿正面中线从靴口往下量的长度，fd 是离正面中线的弧长"""
+    def coords(self):
+        c = super().coords(); S = self.S; h = COL // 2; s = np.r_[0, np.linalg.norm(np.diff(S[:, h], axis=0), axis=1).cumsum()]; e = np.linalg.norm(np.diff(S, axis=1), axis=-1); fd = np.zeros(S.shape[:2]); fd[:, h + 1:] = e[:, h:].cumsum(1); fd[:, :h] = e[:, :h][:, ::-1].cumsum(1)[:, ::-1]
+        c["q"] = np.broadcast_to((s[-1] - s)[:, None], fd.shape); c["fd"] = fd; return c
+
+    def find(self, q, d):
+        c = self.coords(); a = np.stack([c["q"].ravel(), (c["fd"] * c["side"]).ravel()], 1); ok = np.abs(a[:, 1]) < 70; q, d = np.broadcast_arrays(np.asarray(q, float), np.asarray(d, float)); dist, i = cKDTree(a[ok]).query(np.stack([q.ravel(), d.ravel()], 1), k=8); w = 1 / (dist ** 2 + .05); w /= w.sum(1, keepdims=True)
+        P = (self.S.reshape(-1, 3)[ok][i] * w[..., None]).sum(1); N = (self.N.reshape(-1, 3)[ok][i] * w[..., None]).sum(1); return P, N / np.linalg.norm(N, axis=1, keepdims=True)
 
 
 def shape(*pts, n=240):

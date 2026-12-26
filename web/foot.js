@@ -39,5 +39,5 @@ export function createFoot(data, k, mats, rig, leg) {
   const pick = new THREE.Mesh(posed, new THREE.MeshBasicMaterial()); pick.visible = false; pick.userData.leg = k;
   function updatePick() { for (let i = 0; i < n; i++) rig.footPoint(L, data, i, tmp).toArray(P, i * 3); pick.updateMatrixWorld(); return pick; }
   function toeAt(i) { let best = 0, toe = -1; for (let j = i * 4; j < i * 4 + 4; j++) if (data.joint[j] && data.weight[j] > best) { best = data.weight[j]; toe = ((data.joint[j] - 1) / 3) | 0; } return best > 110 ? toe : -1; }
-  return { mesh, fabric, pick, updatePick, toeAt };
+  return { mesh, fabric, pick, updatePick, toeAt, mirror };
 }

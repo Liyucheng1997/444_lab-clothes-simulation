@@ -9,7 +9,7 @@ import { createFoot, readFoot } from './foot.js';
 import { createRig } from './rig.js';
 import { createMotion } from './motion.js';
 import { createTears } from './tear.js';
-import { createShoes, SHOES } from './shoes.js';
+import { createShoes, SHOES, SHELF } from './shoes.js';
 import { createPins } from './pins.js';
 
 const $ = (id) => document.getElementById(id);
@@ -327,7 +327,7 @@ function dress(legwear, kind) {
   U.uWear.value = wear; U.uShoe.value = +heels; shoes.visible = heels; flats.show(kind); pins.show(kind === 'clog'); shoeColors();
   $('footPanel').hidden = heels; $('stockPanel').hidden = !wear;
   Array.from($('wear').children).forEach((b, i) => { b.classList.toggle('on', wear === i); b.setAttribute('aria-pressed', String(wear === i)); });
-  Array.from($('shoeKinds').children).forEach((b) => { const on = b.dataset.id === shoe; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  $('shoeKinds').querySelectorAll('button').forEach((b) => { const on = b.dataset.id === shoe; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   motion.setWear(!heels, wear === 1, SHOES[kind]); if (heels) rig.rest(); selectLength(lengthChoice);
   for (const [k, l] of legs.entries()) {
     l.reset();
@@ -344,8 +344,15 @@ function dress(legwear, kind) {
   if (kind !== 'none' && controls.target.y > .3 && !first && was === heels && kind !== dress.last) fly('foot'); dress.last = kind; shoePick.ready = true;
 }
 Array.from($('wear').children).forEach((b, i) => { b.onclick = () => dress(i, shoe); });
-for (const [id, name] of [['none', '不穿鞋'], ...Object.entries(SHOES).map(([k, v]) => [k, v.name])]) {
-  const b = document.createElement('button'); b.type = 'button'; b.dataset.id = id; b.textContent = name; b.onclick = () => dress(wear, id); $('shoeKinds').appendChild(b);
+let asked = 0;
+async function pickShoe(id, b) {                                                 // 第一次穿要先取数据；取的过程中又点了别的，以最后一次为准
+  const n = ++asked;
+  if (!flats.loaded(id)) { b?.classList.add('busy'); try { await flats.load(id); } catch { if (n === asked) $('shoeName').textContent = '没有加载成功，再点一次'; return; } finally { b?.classList.remove('busy'); } }
+  if (n === asked) dress(wear, id);
+}
+for (const [title, ids] of [['', ['none']], ...SHELF]) {
+  if (title) { const h = document.createElement('small'); h.textContent = title; $('shoeKinds').appendChild(h); }
+  for (const id of ids) { const b = document.createElement('button'); b.type = 'button'; b.dataset.id = id; b.textContent = SHOES[id]?.name ?? '不穿鞋'; b.onclick = () => pickShoe(id, b); $('shoeKinds').appendChild(b); }
 }
 dress(0, 'none');
 $('reset').onclick = () => {
@@ -355,7 +362,7 @@ $('reset').onclick = () => {
 };
 
 // ------------------------------------------------------------------ 主循环
-fly('foot', true); $('loading').remove();
+fly('foot', true); $('loading').remove(); setTimeout(flats.prefetch, 1500);
 const clock = new THREE.Clock(); let acc = 0, frames = 0, fpsT = 0, shownTension = 0, slow = 0, time = 0;
 const shove = [0, 0, 0], lastPelvis = new THREE.Vector3(NaN), pelvisV = new THREE.Vector3(), pq = new THREE.Quaternion();
 function followPelvis(dt) {                                                      // 裙腰跟着骨盆走，裙摆因惯性慢半拍
@@ -426,5 +433,5 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-window.__sim = { dress,  legs, feet, motion, rig,  SK, U, camera, controls, bodyGroup, tears, tick, pins, fly, setStyle, STYLES, state, stage, grabState: () => grab };
+window.__sim = { dress, pickShoe,  legs, feet, motion, rig,  SK, U, camera, controls, bodyGroup, tears, tick, pins, fly, setStyle, STYLES, state, stage, grabState: () => grab };
 frame();
